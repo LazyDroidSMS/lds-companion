@@ -17,12 +17,14 @@ val docsRef: String = System.getenv("VERSION_NAME")?.let { "v" + it.removePrefix
 
 android {
     namespace = "io.github.jpbaking.smsgateway.companion"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "io.github.jpbaking.smsgateway.companion"
         minSdk = 28
-        targetSdk = 35
+        // Same as the gateway, which has to stay on 36 (see app/build.gradle.kts). From 37 this app
+        // would also need a permission to reach a gateway on the local network.
+        targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "0.1.0-dev"
         buildConfigField("String", "DOCS_REF", "\"$docsRef\"")
