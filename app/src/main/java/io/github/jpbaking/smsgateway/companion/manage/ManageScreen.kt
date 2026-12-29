@@ -91,7 +91,7 @@ private fun NoAnswer(remote: Remote, edit: () -> Unit) {
     Box(Modifier.wholeWidth()) {
         Section("No connection", Symbol.WARNING, tint = palette.warn) {
             Text(problem)
-            Muted(if (remote.status == null) "Trying again every few seconds." else "What is below is from ${ago(remote.age, "ago")}.")
+            Muted(if (remote.status == null) "Trying again every few seconds." else "What is below is from ${if (remote.age < 60_000) "a few seconds ago" else ago(remote.age, "ago")}.")
             OutlinedButton(onClick = edit) { Text("Change address or key") }
         }
     }

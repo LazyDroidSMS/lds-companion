@@ -60,4 +60,9 @@ class GatewayUrlTest {
         assertNull(GatewayUrl.guessAdmin("https://sms.example.com"))
         assertEquals("http://192.168.1.50:8088", GatewayUrl.normalize("192.168.1.50:8088/#connect"))
     }
+
+    @Test
+    fun `refuses what no client can use`() {
+        for (wrong in listOf("http://192.168.1.50:80800", "192.168.1.50:8080https://192.168.1.50:8080", "https://sms example.com")) assertNull(wrong, GatewayUrl.normalize(wrong))
+    }
 }

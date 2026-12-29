@@ -1,5 +1,7 @@
 package io.github.jpbaking.smsgateway.companion.api
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 object GatewayUrl {
     private const val ADMIN_PORT = 8088
     private const val ADMIN_HTTPS_PORT = 8444
@@ -24,7 +26,8 @@ object GatewayUrl {
         if (scheme != "http" && scheme != "https") return null
         val rest = url.substringAfter("://")
         if (rest.isEmpty() || rest.startsWith("/")) return null
-        return "$scheme://$rest"
+        // Nothing could ask an address that the HTTP client can't read.
+        return "$scheme://$rest".takeIf { it.toHttpUrlOrNull() != null }
     }
 
     /** Where the admin page of a gateway on the local network probably is. A tunnel has another name for it, which nobody can guess. */

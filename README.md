@@ -19,6 +19,8 @@ LazyDroidSMS. Update as usual: it's the same app, and keeps your settings.
 - **Conversations**, with names and photos from the contacts of your phone, and what you haven't read yet
 - **Several gateway phones**, each with its own conversations. One tap switches between them, and shows what is new on the
   others. Where you write a text, it says which phone it goes out from
+- **Manages the gateway too**, if you want: status, statistics, API keys, webhooks, the tunnel, settings, backups and updates,
+  through the [admin page](https://github.com/LazyDroidSMS/lazy-droid-sms/blob/main/docs/admin.md) of LazyDroidSMS 1.5.0 or newer
 - **Answers on the right SIM**: the one the other person has texted, unless you pick another
 - **New chats** with a contact or any number
 - **The status of each text**: sent, delivered, or why it failed
