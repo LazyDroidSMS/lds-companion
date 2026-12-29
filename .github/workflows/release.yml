@@ -21,8 +21,9 @@ jobs:
       SIGNING_CERT_SHA256: 8d9c517179fc0f19b97509a57774de71cde96098d084e83c0fd0a739c2ad738e
     steps:
       - uses: actions/checkout@v7
-      - name: Compare the shared folders with what is merged in LazyDroidSMS
-        run: scripts/check-shared.sh --merged
+      # A test run may use shared code that isn't merged yet. A release may not.
+      - name: Compare the shared folders with their home in LazyDroidSMS
+        run: scripts/check-shared.sh ${{ github.ref_type == 'tag' && '--merged' || '' }}
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
