@@ -35,6 +35,12 @@ internal class Question(val title: String, val text: String, val yes: String, va
 /** Something that the phone only says once. */
 internal class Once(val title: String, val advice: String, val secret: String)
 
+/**
+ * What somebody is typing into a dialog. It's kept in [Remote] and not in the screen, because Android builds the screen anew when a
+ * phone is turned or folded. `rememberSaveable` would keep it too, but hands it to Android, and there are secrets among it.
+ */
+internal sealed interface Form
+
 /** What only some pages need, besides the status. */
 internal enum class Need { SETTINGS, KEYS, WEBHOOKS, STATISTICS }
 
@@ -77,6 +83,9 @@ internal class Remote(private val session: Session, val login: GatewayConfig, pr
     var refusal by mutableStateOf<String?>(null)
     var question by mutableStateOf<Question?>(null)
     var once by mutableStateOf<Once?>(null)
+
+    /** The dialog that is open to add or enter something. */
+    var form by mutableStateOf<Form?>(null)
 
     private var needs: Set<Need> = emptySet()
     private var range = Range.WEEK
