@@ -12,9 +12,8 @@ import io.github.jpbaking.smsgateway.backup.BackupPayload
 import io.github.jpbaking.smsgateway.backup.ParsedBackupArchive
 import io.github.jpbaking.smsgateway.companion.contacts.Contacts
 import io.github.jpbaking.smsgateway.companion.data.CompanionBackupCodec
-import io.github.jpbaking.smsgateway.companion.data.ReadState
-import io.github.jpbaking.smsgateway.companion.data.Settings
-import io.github.jpbaking.smsgateway.companion.sync.GatewaySync
+import io.github.jpbaking.smsgateway.companion.data.PhoneStore
+import io.github.jpbaking.smsgateway.companion.sync.Sessions
 import io.github.jpbaking.smsgateway.design.LookStore
 import io.github.jpbaking.smsgateway.updater.AppUpdater
 import kotlinx.coroutines.launch
@@ -26,13 +25,11 @@ class CompanionApp : Application(), BackupHost {
     override lateinit var backupManager: BackupManager
         private set
 
-    lateinit var settings: Settings
+    lateinit var phoneStore: PhoneStore
         private set
-    lateinit var readState: ReadState
+    lateinit var sessions: Sessions
         private set
     lateinit var contacts: Contacts
-        private set
-    lateinit var sync: GatewaySync
         private set
     lateinit var updater: AppUpdater
         private set
@@ -42,10 +39,9 @@ class CompanionApp : Application(), BackupHost {
     override fun onCreate() {
         super.onCreate()
         look = LookStore(this)
-        settings = Settings(this)
-        readState = ReadState(this)
+        phoneStore = PhoneStore(this)
+        sessions = Sessions(this, phoneStore)
         contacts = Contacts(this)
-        sync = GatewaySync(settings.config, onFirstLoad = readState::setBaselineIfUnset)
         backupManager = BackupManager(context = this, host = this)
         updater = AppUpdater(
             context = this,
@@ -56,7 +52,7 @@ class CompanionApp : Application(), BackupHost {
             appName = "LDS Companion",
         )
 
-        // The gateway connection lives only while the app is on screen (no background service).
+        // The connections to the gateways live only while the app is on screen (no background service).
         // ProcessLifecycleOwner waits a moment before reporting "stopped", so rotating the screen
         // or switching between this app's screens doesn't drop the connection.
         val process = ProcessLifecycleOwner.get()
@@ -64,7 +60,7 @@ class CompanionApp : Application(), BackupHost {
             process.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 contacts.onPermissionMaybeChanged()
                 updater.refreshFromDisk()
-                sync.runWhileVisible()
+                sessions.runWhileVisible()
             }
         }
     }

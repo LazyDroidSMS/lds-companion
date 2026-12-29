@@ -53,13 +53,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jpbaking.smsgateway.companion.CompanionApp
 import io.github.jpbaking.smsgateway.companion.api.Message
 import io.github.jpbaking.smsgateway.companion.api.Sim
 import io.github.jpbaking.smsgateway.companion.sync.Conversations
-import io.github.jpbaking.smsgateway.companion.sync.LinkState
+import io.github.jpbaking.smsgateway.companion.sync.Session
 import io.github.jpbaking.smsgateway.design.Bubble
 import io.github.jpbaking.smsgateway.design.Header
 import io.github.jpbaking.smsgateway.design.Symbol
@@ -70,11 +71,12 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Unit, openGateway: () -> Unit) {
-    val all by app.sync.messages.collectAsStateWithLifecycle()
-    val sims by app.sync.sims.collectAsStateWithLifecycle()
-    val state by app.sync.state.collectAsStateWithLifecycle()
-    val hasMore by app.sync.hasMore.collectAsStateWithLifecycle()
+fun ThreadScreen(app: CompanionApp, session: Session, several: Boolean, key: String, address: String, back: () -> Unit, openGateway: () -> Unit) {
+    val phone by session.phone.collectAsStateWithLifecycle()
+    val all by session.sync.messages.collectAsStateWithLifecycle()
+    val sims by session.sync.sims.collectAsStateWithLifecycle()
+    val state by session.sync.state.collectAsStateWithLifecycle()
+    val hasMore by session.sync.hasMore.collectAsStateWithLifecycle()
     val known by app.contacts.known.collectAsStateWithLifecycle()
     val generation by app.contacts.generation.collectAsStateWithLifecycle()
 
@@ -88,7 +90,7 @@ fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Un
 
     // Seen while open, so it no longer counts as unread.
     val newestIn = messages.firstOrNull { it.incoming }?.createdAt
-    LaunchedEffect(key, newestIn) { if (newestIn != null) app.readState.markRead(key, newestIn) }
+    LaunchedEffect(key, newestIn) { if (newestIn != null) session.readState.markRead(key, newestIn) }
 
     // The SIM follows the conversation (where the newest message came in) until one is picked.
     var pickedSubscription by rememberSaveable(key) { mutableStateOf<Int?>(null) }
@@ -110,7 +112,7 @@ fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Un
     fun send(body: String, using: Sim?, clearDraft: Boolean) {
         scope.launch {
             sending = true
-            runCatching { app.sync.send(replyTo, body, using) }
+            runCatching { session.sync.send(replyTo, body, using) }
                 .onSuccess { if (clearDraft) draft = "" }
                 .onFailure { snackbar.showSnackbar(it.message ?: "Couldn't send") }
             sending = false
@@ -121,7 +123,10 @@ fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Un
         topBar = {
             Header(
                 contact?.name ?: app.contacts.format(replyTo),
-                listOfNotNull(app.contacts.format(replyTo).takeIf { contact != null }, state.words().takeIf { state.asleep }).joinToString("\n").ifEmpty { null },
+                listOfNotNull(
+                    app.contacts.format(replyTo).takeIf { contact != null },
+                    listOfNotNull("On ${phone.title}".takeIf { several }, state.words().takeIf { state.asleep }).joinToString(". ").ifEmpty { null },
+                ).joinToString("\n").ifEmpty { null },
                 asleep = state.asleep,
                 back = back,
                 art = { Avatar(key, contact, size = 52.dp) },
@@ -168,7 +173,7 @@ fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Un
                                 onClick = {
                                     scope.launch {
                                         loadingOlder = true
-                                        runCatching { app.sync.loadOlder() }
+                                        runCatching { session.sync.loadOlder() }
                                             .onFailure { snackbar.showSnackbar(it.message ?: "Couldn't load") }
                                         loadingOlder = false
                                     }
@@ -179,13 +184,15 @@ fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Un
                 }
             }
             Composer(
+                // Right where the text is written, so that it doesn't go out from the wrong phone.
+                hint = if (several) "Text from ${phone.title}" else "Text message",
                 draft = draft,
                 onDraft = { draft = it },
                 sim = sim,
                 sims = sims,
                 autoPicked = pickedSubscription == null,
                 onPickSim = { pickedSubscription = it.subscriptionId },
-                canSend = draft.isNotBlank() && !sending && state != LinkState.NotConfigured,
+                canSend = draft.isNotBlank() && !sending,
                 onSend = { send(draft.trim(), sim, clearDraft = true) },
             )
         }
@@ -284,6 +291,7 @@ private fun copy(context: Context, text: String) {
 
 @Composable
 private fun Composer(
+    hint: String,
     draft: String,
     onDraft: (String) -> Unit,
     sim: Sim?,
@@ -317,7 +325,7 @@ private fun Composer(
                 TextField(
                     value = draft,
                     onValueChange = onDraft,
-                    placeholder = { Text("Text message") },
+                    placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f),
                     maxLines = 6,
                     shape = RoundedCornerShape(24.dp),

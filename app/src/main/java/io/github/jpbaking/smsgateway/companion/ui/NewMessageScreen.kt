@@ -44,6 +44,7 @@ import io.github.jpbaking.smsgateway.companion.CompanionApp
 import io.github.jpbaking.smsgateway.companion.contacts.Contact
 import io.github.jpbaking.smsgateway.companion.contacts.ContactMatch
 import io.github.jpbaking.smsgateway.companion.sync.Conversations
+import io.github.jpbaking.smsgateway.companion.sync.Session
 import io.github.jpbaking.smsgateway.design.Header
 import io.github.jpbaking.smsgateway.design.Muted
 import io.github.jpbaking.smsgateway.design.Pose
@@ -53,10 +54,11 @@ import kotlinx.coroutines.delay
 /** Pick who to text: a contact, a recent conversation, or a typed number. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewMessageScreen(app: CompanionApp, back: () -> Unit, open: (number: String) -> Unit) {
+fun NewMessageScreen(app: CompanionApp, session: Session, several: Boolean, back: () -> Unit, open: (number: String) -> Unit) {
+    val phone by session.phone.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val permitted by app.contacts.permitted.collectAsStateWithLifecycle()
-    val messages by app.sync.messages.collectAsStateWithLifecycle()
+    val messages by session.sync.messages.collectAsStateWithLifecycle()
     val known by app.contacts.known.collectAsStateWithLifecycle()
     var matches by remember { mutableStateOf<List<ContactMatch>>(emptyList()) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -82,7 +84,7 @@ fun NewMessageScreen(app: CompanionApp, back: () -> Unit, open: (number: String)
 
     Scaffold(
         topBar = {
-            Header("New conversation", "To a contact or any number", Pose.MESSAGES, back = back)
+            Header("New conversation", if (several) "From ${phone.title}" else "To a contact or any number", Pose.MESSAGES, back = back)
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -3,10 +3,12 @@ package io.github.jpbaking.smsgateway.companion.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jpbaking.smsgateway.companion.BuildConfig
 import io.github.jpbaking.smsgateway.companion.CompanionApp
+import io.github.jpbaking.smsgateway.companion.sync.SessionList
 import io.github.jpbaking.smsgateway.design.Header
 import io.github.jpbaking.smsgateway.design.LookRow
 import io.github.jpbaking.smsgateway.design.Page
@@ -19,23 +21,27 @@ import io.github.jpbaking.smsgateway.design.SymbolRow
 
 /** The connection comes first, as everything else depends on it. */
 @Composable
-fun SettingsScreen(app: CompanionApp, back: () -> Unit, open: (Screen) -> Unit) {
+fun SettingsScreen(app: CompanionApp, sessions: SessionList, back: () -> Unit, open: (Screen) -> Unit) {
     val context = LocalContext.current
-    val saved by app.settings.config.collectAsStateWithLifecycle()
-    val state by app.sync.state.collectAsStateWithLifecycle()
     val look by app.look.look.collectAsStateWithLifecycle()
 
     Page(
         header = { Header("Settings", "Version ${BuildConfig.VERSION_NAME}", Pose.SETTINGS, back = back) },
         columns = true,
     ) {
-        Section("Gateway", Symbol.LINK) {
-            val cfg = saved
-            if (cfg == null) {
-                PageRow(Symbol.CLOUD, "Connect to your gateway", "Enter its URL and an API key") { open(Screen.Gateway) }
+        Section("Phones", Symbol.LINK) {
+            sessions.all.forEach { session ->
+                key(session.id) {
+                    val phone by session.phone.collectAsStateWithLifecycle()
+                    val state by session.sync.state.collectAsStateWithLifecycle()
+                    val address = phone.gateway.baseUrl.takeIf { phone.name != null }
+                    PageRow(Symbol.PHONE, phone.title, listOfNotNull(address, state.words()).joinToString("\n")) { open(Screen.Gateway(phone.id)) }
+                }
+            }
+            if (sessions.all.isEmpty()) {
+                PageRow(Symbol.ADD, "Connect to a phone", "Enter its address and an API key") { open(Screen.Gateway(null)) }
             } else {
-                PageRow(Symbol.CLOUD, cfg.baseUrl, state.words()) { open(Screen.Gateway) }
-                PageRow(Symbol.KEY, "API key", "Stored encrypted on this phone") { open(Screen.Gateway) }
+                PageRow(Symbol.ADD, "Connect to another phone", "Each one has its own conversations") { open(Screen.Gateway(null)) }
             }
         }
         Panel { LookRow(look, app.look::choose) }

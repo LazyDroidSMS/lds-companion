@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.Call
 import okhttp3.Callback
@@ -29,16 +30,20 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 
+@Serializable
 data class GatewayConfig(
     /** Normalized, without a trailing slash or `/api/v1`. */
     val baseUrl: String,
     val apiKey: String,
     /** SHA-256 fingerprint of a self-signed gateway certificate to trust, or null. */
-    val pinnedSha256: String?,
+    val pinnedSha256: String? = null,
     /** Optional Cloudflare Access service-token credentials. Both must be set to send them. */
     val accessClientId: String? = null,
     val accessClientSecret: String? = null,
-)
+) {
+    /** Without the secrets, in case it ends up in a log. */
+    override fun toString() = "GatewayConfig($baseUrl)"
+}
 
 /** The gateway answered with an error status. */
 class ApiException(val code: Int, message: String, val accessRefused: Boolean = false) : IOException(message)

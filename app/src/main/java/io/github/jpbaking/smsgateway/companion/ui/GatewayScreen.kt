@@ -13,7 +13,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -34,6 +34,7 @@ import io.github.jpbaking.smsgateway.companion.api.GatewayConfig
 import io.github.jpbaking.smsgateway.companion.api.GatewayUrl
 import io.github.jpbaking.smsgateway.companion.api.Tls
 import io.github.jpbaking.smsgateway.companion.api.isCertificateProblem
+import io.github.jpbaking.smsgateway.companion.data.Phone
 import io.github.jpbaking.smsgateway.design.Header
 import io.github.jpbaking.smsgateway.design.Muted
 import io.github.jpbaking.smsgateway.design.Page
@@ -42,40 +43,35 @@ import io.github.jpbaking.smsgateway.design.Pose
 import io.github.jpbaking.smsgateway.design.Section
 import io.github.jpbaking.smsgateway.design.Symbol
 import io.github.jpbaking.smsgateway.design.Wrong
-import kotlinx.coroutines.flow.drop
+import java.util.UUID
 import kotlinx.coroutines.launch
 
 private data class CertOffer(val fingerprint: String, val subject: String, val expires: String)
 
-/** How to reach the gateway. The first thing somebody sees in a new installation. */
+/** How to reach a phone, [current] or a new one. The first thing somebody sees in a new installation. */
 @Composable
-fun GatewayScreen(app: CompanionApp, back: () -> Unit, saved: () -> Unit, restoreBackup: () -> Unit) {
+fun GatewayScreen(app: CompanionApp, current: Phone?, back: () -> Unit, saved: () -> Unit, forgotten: () -> Unit, restoreBackup: () -> Unit) {
     val context = LocalContext.current
-    val current by app.settings.config.collectAsStateWithLifecycle()
-    var url by rememberSaveable { mutableStateOf(current?.baseUrl.orEmpty()) }
-    var apiKey by rememberSaveable { mutableStateOf(current?.apiKey.orEmpty()) }
-    var pin by rememberSaveable { mutableStateOf(current?.pinnedSha256.orEmpty()) }
-    var accessClientId by rememberSaveable { mutableStateOf(current?.accessClientId.orEmpty()) }
-    var accessClientSecret by rememberSaveable { mutableStateOf(current?.accessClientSecret.orEmpty()) }
+    val sessions by app.sessions.state.collectAsStateWithLifecycle()
+    val before = current?.gateway
+    // What a new phone is called inside of the app. The same if somebody taps Save twice.
+    val id = rememberSaveable { current?.id ?: UUID.randomUUID().toString() }
+    var name by rememberSaveable { mutableStateOf(current?.name.orEmpty()) }
+    var url by rememberSaveable { mutableStateOf(before?.baseUrl.orEmpty()) }
+    var apiKey by rememberSaveable { mutableStateOf(before?.apiKey.orEmpty()) }
+    var pin by rememberSaveable { mutableStateOf(before?.pinnedSha256.orEmpty()) }
+    var accessClientId by rememberSaveable { mutableStateOf(before?.accessClientId.orEmpty()) }
+    var accessClientSecret by rememberSaveable { mutableStateOf(before?.accessClientSecret.orEmpty()) }
 
-    // Shows restored settings. Skips the current value, so typed text survives a rotation.
-    LaunchedEffect(Unit) {
-        app.settings.config.drop(1).collect { restored ->
-            url = restored?.baseUrl.orEmpty()
-            apiKey = restored?.apiKey.orEmpty()
-            pin = restored?.pinnedSha256.orEmpty()
-            accessClientId = restored?.accessClientId.orEmpty()
-            accessClientSecret = restored?.accessClientSecret.orEmpty()
-        }
-    }
     var accessExpanded by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var canSaveAnyway by remember { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
     var offer by remember { mutableStateOf<CertOffer?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun buildConfig(): GatewayConfig? {
+    fun buildPhone(): Phone? {
         val base = GatewayUrl.normalize(url)
         if (base == null) {
             error = "Enter the gateway's URL, e.g. https://sms.example.com or http://192.168.1.50:8080"
@@ -98,17 +94,23 @@ fun GatewayScreen(app: CompanionApp, back: () -> Unit, saved: () -> Unit, restor
             accessExpanded = true
             return null
         }
-        return GatewayConfig(base, apiKey.trim(), p, accessId, accessSecret)
+        val phone = Phone(id, name.trim().ifEmpty { null }, GatewayConfig(base, apiKey.trim(), p, accessId, accessSecret))
+        app.sessions.phones.problem(phone)?.let {
+            error = it
+            return null
+        }
+        return phone
     }
 
-    fun save(cfg: GatewayConfig) {
-        if (current?.baseUrl != cfg.baseUrl) app.readState.reset()
-        app.settings.save(cfg)
-        saved()
+    fun save(phone: Phone) {
+        runCatching { app.sessions.update { it.with(phone) } }
+            .onSuccess { saved() }
+            .onFailure { error = "Android couldn't encrypt the key, so nothing was saved. Restart this phone and try again." }
     }
 
     fun testAndSave() {
-        val cfg = buildConfig() ?: return
+        val phone = buildPhone() ?: return
+        val cfg = phone.gateway
         url = cfg.baseUrl
         error = null
         canSaveAnyway = false
@@ -117,7 +119,7 @@ fun GatewayScreen(app: CompanionApp, back: () -> Unit, saved: () -> Unit, restor
             try {
                 val client = GatewayClient(cfg)
                 client.sims() // Needs the key, so this checks the key as well as the address.
-                save(cfg)
+                save(phone)
             } catch (e: Exception) {
                 if (e.isCertificateProblem() && cfg.baseUrl.startsWith("https://")) {
                     runCatching { GatewayClient.fetchCertificate(cfg.baseUrl) }
@@ -141,11 +143,12 @@ fun GatewayScreen(app: CompanionApp, back: () -> Unit, saved: () -> Unit, restor
 
     Page(header = {
         Header(
-            if (current == null) "Connect" else "Gateway",
+            current?.title ?: if (sessions.all.isEmpty()) "Connect" else "Another phone",
             "The phone with LazyDroidSMS",
             Pose.CONNECT, back = back, help = { openHelp(context, "companion.md#set-up") },
         )
     }) {
+        if (app.phoneStore.lost && sessions.all.isEmpty()) Wrong("This phone can no longer read the saved connection. Enter it again, or restore a backup.")
         Section("Connection", Symbol.LINK) {
             OutlinedTextField(
                 value = url,
@@ -165,6 +168,16 @@ fun GatewayScreen(app: CompanionApp, back: () -> Unit, saved: () -> Unit, restor
                 )
             }
             SecretField(apiKey, { apiKey = it }, "API key", "Give this phone its own key in the gateway app, so you can revoke it alone.")
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(Phone.MAX_NAME) },
+                label = { Text("Name, if you like") },
+                placeholder = { Text("Office") },
+                supportingText = { Text("What this app calls the phone. It helps to tell several apart.") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Section("Cloudflare Access", Symbol.LOCK, action = {
@@ -216,9 +229,9 @@ fun GatewayScreen(app: CompanionApp, back: () -> Unit, saved: () -> Unit, restor
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = ::testAndSave, enabled = !busy) { Text(if (busy) "Connecting…" else "Save") }
                 if (canSaveAnyway) {
-                    OutlinedButton(onClick = { buildConfig()?.let(::save) }, enabled = !busy) { Text("Save anyway") }
+                    OutlinedButton(onClick = { buildPhone()?.let(::save) }, enabled = !busy) { Text("Save anyway") }
                 }
-                if (current == null) {
+                if (sessions.all.isEmpty()) {
                     TextButton(onClick = restoreBackup, enabled = !busy) { Text("Restore a backup") }
                 }
             }
@@ -228,6 +241,30 @@ fun GatewayScreen(app: CompanionApp, back: () -> Unit, saved: () -> Unit, restor
                     "It never reads or sends this phone's own SMS.",
             )
         }
+        if (current != null) {
+            Panel { TextButton(onClick = { forgetting = true }, enabled = !busy) { Text("Forget this phone", color = MaterialTheme.colorScheme.error) } }
+        }
+    }
+
+    if (current != null && forgetting) {
+        AlertDialog(
+            onDismissRequest = { forgetting = false },
+            title = { Text("Forget ${current.title}?") },
+            text = {
+                Text(
+                    "Its conversations disappear from this app. They stay on the gateway phone. The API key still works: to end " +
+                        "that, revoke it there under Connect → API keys.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    forgetting = false
+                    app.sessions.update { it.without(current.id) }
+                    forgotten()
+                }) { Text("Forget", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
+        )
     }
 
     offer?.let { o ->
