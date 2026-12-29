@@ -100,7 +100,8 @@ internal fun BackupScreen(app: CompanionApp, back: () -> Unit) {
         }
     }
 
-    val hasFolder = app.backupManager.hasWritableFolder()
+    // Reads the config itself, so that a folder that was just chosen shows up at once.
+    val hasFolder = config.treeUri != null && app.backupManager.hasWritableFolder()
     val busy = uiState is BackupUiState.Busy
 
     Page(header = {
