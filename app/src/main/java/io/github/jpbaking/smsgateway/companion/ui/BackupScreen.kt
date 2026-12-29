@@ -109,7 +109,7 @@ internal fun BackupScreen(app: CompanionApp, back: () -> Unit) {
     }) {
         Section("Backups", Symbol.SAVE) {
             Muted(
-                "Saves your gateway connection settings, API key, Cloudflare Access token, and read " +
+                "Saves the connections to your phones with their API keys and Cloudflare Access tokens, and read " +
                     "states to an unencrypted .zip file in a folder you choose. A pre-update backup also " +
                     "runs before in-app APK updates.",
             )
@@ -255,7 +255,7 @@ internal fun BackupScreen(app: CompanionApp, back: () -> Unit) {
             append("Created: ${formatBackupTime(m.createdAtMs)}\n")
             append("App version: ${m.appVersion}\n")
             if (m.summary.isNotBlank()) append("Contents: ${m.summary}\n")
-            append("\nThis will REPLACE your current gateway settings, API key, and conversation read states.")
+            append("\nThis will REPLACE all phones in this app, their API keys, and the conversation read states.")
         }
         AlertDialog(
             onDismissRequest = { pendingRestore = null },

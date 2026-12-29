@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -114,7 +115,7 @@ private fun CompanionRoot(app: CompanionApp) {
         Screen.Settings -> SettingsScreen(app, sessions, back = home, open = { screen = it })
         is Screen.Gateway -> key(s.phone) {
             GatewayScreen(
-                app, sessions.all.firstOrNull { it.id == s.phone }?.phone?.value,
+                app, remember(sessions, s.phone) { app.sessions.phones.all.firstOrNull { it.id == s.phone } },
                 back = settings,
                 // A new phone is there to be used. Whoever changes one comes from the settings.
                 saved = if (s.phone == null) home else settings,
