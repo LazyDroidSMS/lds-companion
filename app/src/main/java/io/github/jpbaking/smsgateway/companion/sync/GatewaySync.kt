@@ -12,7 +12,6 @@ import io.github.jpbaking.smsgateway.companion.api.apiJson
 import io.github.jpbaking.smsgateway.companion.api.isCertificateProblem
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,9 +22,6 @@ import kotlinx.coroutines.sync.withLock
 
 /** How the app is connected to the gateway right now. */
 sealed interface LinkState {
-    /** No gateway URL or API key saved yet. */
-    data object NotConfigured : LinkState
-
     data object Connecting : LinkState
 
     /** The event stream is open: changes show up as they happen. */
@@ -43,7 +39,7 @@ sealed interface LinkState {
  * it isn't). There's no background service: while the app is hidden nothing is connected, and on
  * return the stream replays what was missed (`Last-Event-ID`), or the app reloads.
  */
-class GatewaySync(private val config: StateFlow<GatewayConfig?>, private val onFirstLoad: (newestReceived: Long) -> Unit) {
+class GatewaySync(private val config: StateFlow<GatewayConfig>, private val onFirstLoad: (newestReceived: Long) -> Unit) {
     private val store = MessageStore()
 
     private val _messages = MutableStateFlow<List<Message>>(emptyList())
@@ -52,7 +48,7 @@ class GatewaySync(private val config: StateFlow<GatewayConfig?>, private val onF
     private val _sims = MutableStateFlow<List<Sim>>(emptyList())
     val sims: StateFlow<List<Sim>> = _sims.asStateFlow()
 
-    private val _state = MutableStateFlow<LinkState>(LinkState.NotConfigured)
+    private val _state = MutableStateFlow<LinkState>(LinkState.Connecting)
     val state: StateFlow<LinkState> = _state.asStateFlow()
 
     /** True once messages were loaded at least once from the current gateway. */
@@ -75,11 +71,6 @@ class GatewaySync(private val config: StateFlow<GatewayConfig?>, private val onF
 
     suspend fun runWhileVisible() {
         config.collectLatest { cfg ->
-            if (cfg == null) {
-                client = null
-                _state.value = LinkState.NotConfigured
-                awaitCancellation()
-            }
             if (loadedFrom?.baseUrl != cfg.baseUrl || loadedFrom?.apiKey != cfg.apiKey) forget()
             val c = GatewayClient(cfg)
             client = c
@@ -190,7 +181,7 @@ class GatewaySync(private val config: StateFlow<GatewayConfig?>, private val onF
         _messages.value = store.snapshot()
     }
 
-    private fun requireClient(): GatewayClient = client ?: throw IOException("Set up the gateway in Settings first")
+    private fun requireClient(): GatewayClient = client ?: throw IOException("Not connected to the gateway yet. Try again in a moment")
 
     /** Pull to refresh. */
     suspend fun refresh() {

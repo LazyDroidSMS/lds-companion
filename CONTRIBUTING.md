@@ -19,9 +19,9 @@ Debug builds install as a separate app next to a release build. CI attaches one 
 app/src/main/java/io/github/jpbaking/smsgateway/companion/
 ├── CompanionApp.kt      app-wide singletons; connects only while the app is visible
 ├── api/                 OkHttp client for the gateway API and event stream, certificate pinning
-├── sync/                in-memory message store, conversation grouping, SIM choice for replies
+├── sync/                one session for each phone: connection, message store, conversations, SIM choice for replies
 ├── contacts/            contact names and photos, contact search
-├── data/                settings (URL, encrypted API key, pinned certificate), read state
+├── data/                the saved phones (encrypted), and what has been read on each
 └── ui/                  Jetpack Compose screens
 ```
 
@@ -42,6 +42,8 @@ stay: with another application ID, Android would see another app, and nobody cou
 - **Never store secrets in plaintext.** `SecretBox` encrypts them.
 - **Always do both looks**, dark and light. Colors come from `design/` and nowhere else.
 - **No background service.** The app connects only while it's open.
+- **Never the wrong phone.** Screens get the `Session` they were opened for, and never ask for "the phone in use" when they
+  send something.
 
 ## Releases (maintainers)
 

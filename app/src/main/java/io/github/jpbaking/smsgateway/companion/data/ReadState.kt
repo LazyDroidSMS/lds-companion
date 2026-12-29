@@ -9,10 +9,10 @@ import kotlinx.coroutines.flow.update
 /**
  * Which messages have been seen, per conversation: the time of the newest received message that
  * was on screen. Messages that were already on the gateway when the app first connected count as
- * read, so a fresh install doesn't show a wall of unread conversations.
+ * read, so a fresh install doesn't show a wall of unread conversations. Each phone has its own.
  */
-class ReadState(context: Context) {
-    private val prefs = context.getSharedPreferences("read_state", Context.MODE_PRIVATE)
+class ReadState(context: Context, phoneId: String) {
+    private val prefs = context.getSharedPreferences(fileOf(phoneId), Context.MODE_PRIVATE)
 
     private val _readUpTo = MutableStateFlow(
         prefs.all.mapNotNull { (k, v) -> if (k.startsWith(PREFIX) && v is Long) k.removePrefix(PREFIX) to v else null }.toMap(),
@@ -57,8 +57,15 @@ class ReadState(context: Context) {
         _readUpTo.value = newReadUpTo.toMap()
     }
 
-    private companion object {
-        const val PREFIX = "c:"
-        const val KEY_BASELINE = "baseline"
+    companion object {
+        private const val PREFIX = "c:"
+        private const val KEY_BASELINE = "baseline"
+
+        /** That of the first phone has the name from before there could be several. */
+        private fun fileOf(phoneId: String) = if (phoneId == Phone.FIRST) "read_state" else "read_state.$phoneId"
+
+        fun delete(context: Context, phoneId: String) {
+            context.deleteSharedPreferences(fileOf(phoneId))
+        }
     }
 }

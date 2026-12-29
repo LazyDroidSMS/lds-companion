@@ -124,7 +124,6 @@ fun isSameDay(a: Long, b: Long): Boolean = zoned(a).toLocalDate() == zoned(b).to
 
 /** What the header says about the connection. */
 fun LinkState.words(): String = when (this) {
-    LinkState.NotConfigured -> "Not set up yet"
     LinkState.Connecting -> "Connecting…"
     LinkState.Live -> "Connected to the gateway"
     LinkState.Polling -> "Connected, without live updates"
@@ -132,13 +131,13 @@ fun LinkState.words(): String = when (this) {
 }
 
 /** Whether headers are grey: nothing comes in, and nothing can go out. */
-val LinkState.asleep: Boolean get() = this is LinkState.Offline || this == LinkState.NotConfigured
+val LinkState.asleep: Boolean get() = this is LinkState.Offline
 
 /** Under the header: says when the app isn't live, and what to do about it. */
 @Composable
 fun LinkNotice(state: LinkState, openGateway: () -> Unit) {
     when (state) {
-        LinkState.Live, LinkState.NotConfigured -> Unit
+        LinkState.Live -> Unit
         LinkState.Connecting -> LinearProgressIndicator(Modifier.fillMaxWidth())
         LinkState.Polling -> Notice(
             "No live updates, so this refreshes every 15 seconds. In the gateway app, turn on " +
