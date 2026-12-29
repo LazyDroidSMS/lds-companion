@@ -19,7 +19,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +38,14 @@ import io.github.jpbaking.smsgateway.design.Wrong
 
 private val EVENTS = listOf("sms:received", "sms:sent", "sms:delivered", "sms:failed")
 
+private class WebhookForm : Form {
+    var url by mutableStateOf("")
+    var events by mutableStateOf(EVENTS)
+    var insecure by mutableStateOf(false)
+}
+
 @Composable
 internal fun WebhooksCard(remote: Remote, webhooks: List<Webhook>, keys: List<ApiKey>, settings: AdminSettings) = Section("Webhooks", Symbol.WEBHOOK) {
-    var adds by remember { mutableStateOf(false) }
     Muted("Each one gets incoming texts and status updates at its URL.")
     if (webhooks.isEmpty()) Text("None yet. Incoming texts and updates aren't sent anywhere.")
     for (hook in webhooks) {
@@ -62,13 +66,13 @@ internal fun WebhooksCard(remote: Remote, webhooks: List<Webhook>, keys: List<Ap
             }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
         }
     }
-    SymbolButton("Add webhook", Symbol.ADD) { adds = true }
+    SymbolButton("Add webhook", Symbol.ADD) { remote.form = WebhookForm() }
     HorizontalDivider()
     SettingSwitch(
         remote, Symbol.LOCK, "API keys can't change webhooks", "webhooksPhoneOnly", settings.webhooksPhoneOnly,
         "Then only the phone and whoever manages it can add or remove them.",
     )
-    if (adds) AddWebhookDialog(remote) { adds = false }
+    (remote.form as? WebhookForm)?.let { AddWebhookDialog(remote, it) }
 }
 
 private fun origin(hook: Webhook): String = when (hook.createdVia) {
@@ -79,28 +83,27 @@ private fun origin(hook: Webhook): String = when (hook.createdVia) {
 }
 
 @Composable
-private fun AddWebhookDialog(remote: Remote, close: () -> Unit) {
-    var url by remember { mutableStateOf("") }
-    var events by remember { mutableStateOf(EVENTS) }
-    var insecure by remember { mutableStateOf(false) }
+private fun AddWebhookDialog(remote: Remote, form: WebhookForm) {
+    val events = form.events
+    val close = { remote.form = null }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Add a webhook") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    url, { url = it.trim() }, label = { Text("URL") }, placeholder = { Text("https://example.com/sms") }, singleLine = true,
+                    form.url, { form.url = it.trim() }, label = { Text("URL") }, placeholder = { Text("https://example.com/sms") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Send it:", style = MaterialTheme.typography.titleSmall)
-                for (event in EVENTS) CheckRow(event, null, event in events) { on -> events = EVENTS.filter { if (it == event) on else it in events } }
+                for (event in EVENTS) CheckRow(event, null, event in events) { on -> form.events = EVENTS.filter { if (it == event) on else it in events } }
                 HorizontalDivider()
-                CheckRow("Don't check its certificate", "Only for a test server with a certificate of its own.", insecure) { insecure = it }
+                CheckRow("Don't check its certificate", "Only for a test server with a certificate of its own.", form.insecure) { form.insecure = it }
             }
         },
         confirmButton = {
-            TextButton(enabled = url.isNotEmpty() && events.isNotEmpty() && !remote.busy, onClick = {
-                val new = NewWebhook(url, events, insecure)
+            TextButton(enabled = form.url.isNotEmpty() && events.isNotEmpty() && !remote.busy, onClick = {
+                val new = NewWebhook(form.url, events, form.insecure)
                 remote.change({ addWebhook(new) }) { made ->
                     close()
                     made.secret?.let {

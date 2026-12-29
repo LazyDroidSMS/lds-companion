@@ -106,9 +106,12 @@ private fun ServerCard(remote: Remote, status: AdminStatus, settings: AdminSetti
     Muted((if (settings.httpsEnabled) "HTTPS is on, on port ${settings.httpsPort}. " else "HTTPS is off. ") + "It needs a certificate, so you set it up on the phone.")
 }
 
+private class TokenForm : Form {
+    var token by mutableStateOf("")
+}
+
 @Composable
 private fun TunnelCard(remote: Remote, status: AdminStatus, settings: AdminSettings) = Section("Cloudflare Tunnel", Symbol.CLOUD) {
-    var asksToken by remember { mutableStateOf(false) }
     val tunnel = status.tunnel
     when (tunnel.state) {
         "off" -> StateMark("Off", null)
@@ -135,14 +138,14 @@ private fun TunnelCard(remote: Remote, status: AdminStatus, settings: AdminSetti
             "Reach the API from the internet, without opening ports.", symbol = Symbol.WEBSITE,
         )
         SymbolRow(Symbol.KEY, if (settings.hasTunnelToken) "Token saved" else "No token yet", null) {
-            TextButton(onClick = { asksToken = true }) { Text(if (settings.hasTunnelToken) "Change" else "Enter") }
+            TextButton(onClick = { remote.form = TokenForm() }) { Text(if (settings.hasTunnelToken) "Change" else "Enter") }
         }
     }
     SettingField(
         remote, "Public hostname", settings.tunnelHostname, "The one you gave it at Cloudflare. Only used to show the address.", placeholder = "sms.example.com",
     ) { host -> remote.change { change("tunnelHostname" to host) } }
     Log(remote)
-    if (asksToken) TokenDialog(remote) { asksToken = false }
+    (remote.form as? TokenForm)?.let { TokenDialog(remote, it) }
 }
 
 /** Only asks for it while it's open. */
@@ -172,20 +175,20 @@ private fun Log(remote: Remote) {
 }
 
 @Composable
-private fun TokenDialog(remote: Remote, close: () -> Unit) {
-    var token by remember { mutableStateOf("") }
+private fun TokenDialog(remote: Remote, form: TokenForm) {
+    val close = { remote.form = null }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Tunnel token") },
         text = {
             Column {
-                SecretField(token, { token = it }, "Token", "The token or the whole install command from Cloudflare")
+                SecretField(form.token, { form.token = it }, "Token", "The token or the whole install command from Cloudflare")
                 if (GatewayUrl.isUnencrypted(remote.login.baseUrl)) Muted("This connection isn't encrypted. On a network you don't trust, enter it on the phone.")
             }
         },
         confirmButton = {
-            TextButton(enabled = token.isNotBlank() && !remote.busy, onClick = {
-                val text = token
+            TextButton(enabled = form.token.isNotBlank() && !remote.busy, onClick = {
+                val text = form.token
                 remote.change({ change("tunnelToken" to text) }) { close() }
             }) { Text("Save") }
         },

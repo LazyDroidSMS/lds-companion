@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,10 +73,14 @@ private fun ApiKey.isOurs(ourKey: String) = prefix.isNotEmpty() && ourKey.starts
 
 private const val COPY_NOW = "Copy it now. It won't be shown again. If you lose it, regenerate it."
 
+private class KeyForm : Form {
+    var name by mutableStateOf("")
+    var scopes by mutableStateOf(listOf(SEND, "read"))
+}
+
 @Composable
 internal fun KeysCard(remote: Remote, keys: List<ApiKey>, session: Session, open: (String) -> Unit) = Section("API keys", Symbol.KEY) {
     val phone by session.phone.collectAsStateWithLifecycle()
-    var creates by remember { mutableStateOf(false) }
     Muted("Each app or user gets its own key, with only the permissions it needs.")
     if (keys.isEmpty()) Wrong("No keys yet. The API refuses every request until you create one.")
     for (key in keys) {
@@ -87,8 +90,8 @@ internal fun KeysCard(remote: Remote, keys: List<ApiKey>, session: Session, open
             tint = if (!key.enabled) palette.asleep else if (key.needsReview) palette.warn else MaterialTheme.colorScheme.primary,
         ) { SymbolIcon(Symbol.MORE, Modifier.symbolSize(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
-    SymbolButton("New key", Symbol.ADD) { creates = true }
-    if (creates) CreateKeyDialog(remote) { creates = false }
+    SymbolButton("New key", Symbol.ADD) { remote.form = KeyForm() }
+    (remote.form as? KeyForm)?.let { CreateKeyDialog(remote, it) }
 }
 
 private fun usedAt(remote: Remote, key: ApiKey): String = when {
@@ -98,18 +101,18 @@ private fun usedAt(remote: Remote, key: ApiKey): String = when {
 }
 
 @Composable
-private fun CreateKeyDialog(remote: Remote, close: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var scopes by remember { mutableStateOf(listOf(SEND, "read")) }
+private fun CreateKeyDialog(remote: Remote, form: KeyForm) {
+    val scopes = form.scopes
+    val close = { remote.form = null }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("New API key") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(64) }, label = { Text("Name, e.g. billing-app") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(form.name, { form.name = it.take(64) }, label = { Text("Name, e.g. billing-app") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("This key may:", style = MaterialTheme.typography.titleSmall)
                 for (scope in SCOPES) Row(
-                    Modifier.fillMaxWidth().toggleable(scope.wire in scopes, allowed(scopes, scope.wire), Role.Checkbox) { scopes = toggled(scopes, scope.wire) }
+                    Modifier.fillMaxWidth().toggleable(scope.wire in scopes, allowed(scopes, scope.wire), Role.Checkbox) { form.scopes = toggled(scopes, scope.wire) }
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -123,8 +126,8 @@ private fun CreateKeyDialog(remote: Remote, close: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && scopes.isNotEmpty() && !remote.busy, onClick = {
-                val (newName, chosen) = name.trim() to scopes
+            TextButton(enabled = form.name.isNotBlank() && scopes.isNotEmpty() && !remote.busy, onClick = {
+                val (newName, chosen) = form.name.trim() to scopes
                 remote.change({ createKey(newName, chosen) }) { made ->
                     close()
                     remote.once = Once("Key for \"${made.name}\"", COPY_NOW, made.key.orEmpty())
