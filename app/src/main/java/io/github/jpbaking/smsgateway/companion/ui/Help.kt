@@ -12,7 +12,7 @@ import io.github.jpbaking.smsgateway.companion.BuildConfig
  * links to its own tag, so the page describes the version that is installed.
  */
 fun docsUrl(page: String): String =
-    "https://github.com/jpbaking/sms-gateway-android/blob/${BuildConfig.DOCS_REF}/docs/$page"
+    "https://github.com/LazyDroidSMS/lazy-droid-sms/blob/${BuildConfig.DOCS_REF}/docs/$page"
 
 /** Opens [url] in the browser, or says so if there's no browser to open it in. */
 fun openUrl(context: Context, url: String) {

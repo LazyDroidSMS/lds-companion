@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 
 class CompanionApp : Application(), BackupHost {
     override val backupAppTag: String = BackupAppTag.COMPANION
+    // From the app's former name. With another one, older backups would no longer count as its own, and never be cleaned up.
     override val backupFilePrefix: String = "gateway-sms-companion-backup"
     override lateinit var backupManager: BackupManager
         private set
@@ -49,8 +50,10 @@ class CompanionApp : Application(), BackupHost {
         updater = AppUpdater(
             context = this,
             currentVersion = BuildConfig.VERSION_NAME,
-            apkAssetPrefix = AppUpdater.COMPANION_APK_PREFIX,
-            appName = "Gateway SMS",
+            apkAssetPrefix = "lds-companion-",
+            owner = "LazyDroidSMS",
+            repo = "lds-companion",
+            appName = "LDS Companion",
         )
 
         // The gateway connection lives only while the app is on screen (no background service).

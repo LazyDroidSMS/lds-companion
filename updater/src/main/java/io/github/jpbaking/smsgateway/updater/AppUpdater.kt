@@ -55,8 +55,8 @@ class AppUpdater(
     private val currentVersion: String,
     private val apkAssetPrefix: String,
     private val appName: String,
-    private val owner: String = DEFAULT_REPO_OWNER,
-    private val repo: String = DEFAULT_REPO_NAME,
+    private val owner: String,
+    private val repo: String,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val client: GitHubReleaseClient = GitHubReleaseClient("$repo/$currentVersion"),
 ) {
@@ -266,7 +266,7 @@ class AppUpdater(
     }
 
     fun openReleasePage(context: Context, release: ReleaseInfo? = null): Boolean {
-        val url = release?.htmlUrl?.takeIf { it.isNotBlank() } ?: ApkInstaller.LATEST_RELEASE_URL
+        val url = release?.htmlUrl?.takeIf { it.isNotBlank() } ?: ApkInstaller.latestReleaseUrl(owner, repo)
         return ApkInstaller.openReleasePage(context, url)
     }
 
@@ -339,12 +339,5 @@ class AppUpdater(
         } else {
             UpdateCheckWorker.cancel(appContext)
         }
-    }
-
-    companion object {
-        const val DEFAULT_REPO_OWNER = "jpbaking"
-        const val DEFAULT_REPO_NAME = "sms-gateway-android"
-        const val GATEWAY_APK_PREFIX = "sms-gateway-"
-        const val COMPANION_APK_PREFIX = "gateway-sms-companion-"
     }
 }

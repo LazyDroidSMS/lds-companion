@@ -134,7 +134,7 @@ private val LightPalette = Palette(
     good = Color(0xFF15803D), warn = Color(0xFFA16207),
 )
 
-/** Gateway SMS, the companion app, has a header in the cyan of the icon, so that nobody mixes the two apps up. */
+/** LDS Companion, the companion app, has a header in the cyan of the icon, so that nobody mixes the two apps up. */
 private val CompanionDarkPalette = DarkPalette.copy(head = Color(0xFF0B4F57), onHeadMuted = Color(0xFFB5E8EE), bubble = Color(0xFF6EE8F0), eyes = Color(0xFF04282D))
 private val CompanionLightPalette = LightPalette.copy(head = Color(0xFF0B6470), onHeadMuted = Color(0xFFCBF1F5), bubble = Color(0xFF8FF0F6), eyes = Color(0xFF04383F))
 

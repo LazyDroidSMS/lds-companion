@@ -27,7 +27,7 @@ class GitHubReleaseClientTest {
         server = MockWebServer()
         server.start()
         client = GitHubReleaseClient(
-            userAgent = "sms-gateway-android/test",
+            userAgent = "lazy-droid-sms/test",
             apiBaseUrl = server.url("").toString().trimEnd('/'),
             allowCleartext = true,
         )
@@ -44,14 +44,14 @@ class GitHubReleaseClientTest {
         val compHash = "B".repeat(64)
         val parsed = GitHubReleaseClient.parseSha256Sums(
             """
-            $gwHash  sms-gateway-v1.0.0.apk
-            $compHash *gateway-sms-companion-v1.0.0.apk
+            $gwHash  lazy-droid-sms-v1.0.0.apk
+            $compHash *lds-companion-v1.0.0.apk
             # comment line
             malformed line
             """.trimIndent(),
         )
-        assertEquals(gwHash, parsed["sms-gateway-v1.0.0.apk"])
-        assertEquals(compHash.lowercase(), parsed["gateway-sms-companion-v1.0.0.apk"])
+        assertEquals(gwHash, parsed["lazy-droid-sms-v1.0.0.apk"])
+        assertEquals(compHash.lowercase(), parsed["lds-companion-v1.0.0.apk"])
         assertEquals(2, parsed.size)
     }
 
@@ -66,19 +66,19 @@ class GitHubReleaseClientTest {
                 """
                 {
                   "tag_name": "v1.2.0",
-                  "html_url": "https://github.com/jpbaking/sms-gateway-android/releases/tag/v1.2.0",
+                  "html_url": "https://github.com/LazyDroidSMS/lazy-droid-sms/releases/tag/v1.2.0",
                   "body": "Bug fixes and improvements",
                   "draft": false,
                   "prerelease": false,
                   "assets": [
                     {
-                      "name": "sms-gateway-v1.2.0.apk",
-                      "browser_download_url": "$base/download/sms-gateway-v1.2.0.apk",
+                      "name": "lazy-droid-sms-v1.2.0.apk",
+                      "browser_download_url": "$base/download/lazy-droid-sms-v1.2.0.apk",
                       "size": ${apkBytes.size}
                     },
                     {
-                      "name": "gateway-sms-companion-v1.2.0.apk",
-                      "browser_download_url": "$base/download/gateway-sms-companion-v1.2.0.apk",
+                      "name": "lds-companion-v1.2.0.apk",
+                      "browser_download_url": "$base/download/lds-companion-v1.2.0.apk",
                       "size": ${apkBytes.size}
                     },
                     {
@@ -93,20 +93,20 @@ class GitHubReleaseClientTest {
         )
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
-                "$expectedHash  sms-gateway-v1.2.0.apk\n",
+                "$expectedHash  lazy-droid-sms-v1.2.0.apk\n",
             ),
         )
 
         val result = client.fetchLatestRelease(
             owner = "jpbaking",
-            repo = "sms-gateway-android",
-            apkAssetPrefix = AppUpdater.GATEWAY_APK_PREFIX,
+            repo = "lazy-droid-sms",
+            apkAssetPrefix = "lazy-droid-sms-",
         )
         assertTrue(result is LatestReleaseResult.Found)
         val release = (result as LatestReleaseResult.Found).release
         assertEquals("v1.2.0", release.tagName)
         assertEquals("1.2.0", release.versionName)
-        assertEquals("sms-gateway-v1.2.0.apk", release.assetName)
+        assertEquals("lazy-droid-sms-v1.2.0.apk", release.assetName)
         assertEquals(expectedHash, release.expectedSha256)
         assertEquals("Bug fixes and improvements", release.notes)
     }
@@ -116,7 +116,7 @@ class GitHubReleaseClientTest {
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"message":"Not Found"}"""))
         assertEquals(
             LatestReleaseResult.NoPublishedRelease,
-            client.fetchLatestRelease("jpbaking", "sms-gateway-android", AppUpdater.GATEWAY_APK_PREFIX),
+            client.fetchLatestRelease("LazyDroidSMS", "lazy-droid-sms", "lazy-droid-sms-"),
         )
 
         server.enqueue(
@@ -126,7 +126,7 @@ class GitHubReleaseClientTest {
         )
         assertEquals(
             LatestReleaseResult.NoPublishedRelease,
-            client.fetchLatestRelease("jpbaking", "sms-gateway-android", AppUpdater.COMPANION_APK_PREFIX),
+            client.fetchLatestRelease("LazyDroidSMS", "lazy-droid-sms", "lds-companion-"),
         )
     }
 
@@ -147,7 +147,7 @@ class GitHubReleaseClientTest {
                 .setBody(okio.Buffer().write(apkBytes)),
         )
 
-        val dest = File(tempFolder.root, "sms-gateway-v1.2.0.apk")
+        val dest = File(tempFolder.root, "lazy-droid-sms-v1.2.0.apk")
         var lastDownloaded = 0L
         val verified = client.downloadApk(
             url = "$base/download/app.apk",
@@ -205,13 +205,13 @@ class GitHubReleaseClientTest {
         server.enqueue(
             MockResponse().setBody(
                 """{"tag_name":"v1.2.0","assets":[
-                  {"name":"sms-gateway-v1.2.0.apk","browser_download_url":"$base/a.apk"},
+                  {"name":"lazy-droid-sms-v1.2.0.apk","browser_download_url":"$base/a.apk"},
                   {"name":"SHA256SUMS.txt","browser_download_url":"$base/sums"}]}""",
             ),
         )
         server.enqueue(MockResponse().setResponseCode(503))
         assertThrows(UpdateException::class.java) {
-            runBlocking { client.fetchLatestRelease("o", "r", AppUpdater.GATEWAY_APK_PREFIX) }
+            runBlocking { client.fetchLatestRelease("o", "r", "lazy-droid-sms-") }
         }
     }
 

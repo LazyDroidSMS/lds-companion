@@ -101,8 +101,8 @@ object BackupArchive {
 
         if (manifest.app != expectedAppTag) {
             val foundLabel = when (manifest.app) {
-                BackupAppTag.GATEWAY -> "SMS Gateway"
-                BackupAppTag.COMPANION -> "Gateway SMS Companion"
+                BackupAppTag.GATEWAY -> "LazyDroidSMS"
+                BackupAppTag.COMPANION -> "LDS Companion"
                 else -> manifest.app
             }
             throw BackupException("This backup belongs to $foundLabel and cannot be restored into this app.")

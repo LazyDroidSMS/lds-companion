@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Violet behind the gateway's icon, so the two apps are easy to tell apart. -->
-    <color name="ic_launcher_background">#3B1B66</color>
+    <!-- Teal like the header in the design module's Theme.kt, so the two apps are easy to tell apart. -->
+    <color name="ic_launcher_background">#0B6470</color>
     <color name="brand_green">#5CE07A</color>
     <!-- The background of the design module's Theme.kt. -->
     <color name="window_background">#F5F8FC</color>

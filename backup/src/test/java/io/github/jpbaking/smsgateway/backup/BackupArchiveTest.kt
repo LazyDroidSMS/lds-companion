@@ -37,7 +37,7 @@ class BackupArchiveTest {
         try {
             BackupArchive.readZipBytes(zipBytes, BackupAppTag.COMPANION)
         } catch (e: BackupException) {
-            rejected = e.message?.contains("SMS Gateway") == true
+            rejected = e.message?.contains("LazyDroidSMS") == true
         }
         assertTrue(rejected)
     }

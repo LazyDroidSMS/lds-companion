@@ -46,8 +46,8 @@ class UpdateCheckWorker(
         val currentVersion = applicationContext.packageManager
             .getPackageInfo(applicationContext.packageName, 0).versionName ?: return Result.success()
         val apkPrefix = inputData.getString(KEY_APK_PREFIX) ?: return Result.success()
-        val owner = inputData.getString(KEY_OWNER) ?: AppUpdater.DEFAULT_REPO_OWNER
-        val repo = inputData.getString(KEY_REPO) ?: AppUpdater.DEFAULT_REPO_NAME
+        val owner = inputData.getString(KEY_OWNER) ?: return Result.success()
+        val repo = inputData.getString(KEY_REPO) ?: return Result.success()
         val appName = inputData.getString(KEY_APP_NAME) ?: "App"
 
         val client = GitHubReleaseClient("$repo/$currentVersion")
@@ -208,7 +208,7 @@ class UpdateCheckWorker(
         // Open the app if we have a launcher intent; otherwise fall back to the release page.
         val tapIntent = applicationContext.packageManager
             .getLaunchIntentForPackage(applicationContext.packageName)
-            ?: Intent(Intent.ACTION_VIEW, Uri.parse(releaseUrl.ifBlank { ApkInstaller.LATEST_RELEASE_URL }))
+            ?: Intent(Intent.ACTION_VIEW, Uri.parse(releaseUrl))
         tapIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
         val pendingIntent = PendingIntent.getActivity(

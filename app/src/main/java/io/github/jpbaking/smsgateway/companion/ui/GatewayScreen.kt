@@ -142,7 +142,7 @@ fun GatewayScreen(app: CompanionApp, back: () -> Unit, saved: () -> Unit, restor
     Page(header = {
         Header(
             if (current == null) "Connect" else "Gateway",
-            "The phone with SMS Gateway",
+            "The phone with LazyDroidSMS",
             Pose.CONNECT, back = back, help = { openHelp(context, "companion.md#set-up") },
         )
     }) {

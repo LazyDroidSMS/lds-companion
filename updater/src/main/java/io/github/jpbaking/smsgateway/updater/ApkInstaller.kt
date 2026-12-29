@@ -37,7 +37,9 @@ sealed interface InstallLaunchResult {
  */
 object ApkInstaller {
     const val UPDATES_SUBDIR = "updates"
-    const val LATEST_RELEASE_URL = "https://github.com/jpbaking/sms-gateway-android/releases/latest"
+
+    /** The page of the newest release, for when there is no release to link to. */
+    fun latestReleaseUrl(owner: String, repo: String): String = "https://github.com/$owner/$repo/releases/latest"
 
     fun updatesDir(context: Context): File = File(context.cacheDir, UPDATES_SUBDIR)
 
@@ -48,10 +50,9 @@ object ApkInstaller {
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** Opens [url] (or the repository's latest release page if blank) in the user's browser. */
-    fun openReleasePage(context: Context, url: String = LATEST_RELEASE_URL): Boolean {
-        val target = url.ifBlank { LATEST_RELEASE_URL }
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+    /** Opens [url] in the user's browser. */
+    fun openReleasePage(context: Context, url: String): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             context.startActivity(intent)
@@ -77,7 +78,7 @@ object ApkInstaller {
         interactive: Boolean = true,
         appName: String = "App",
         releaseTag: String = "",
-        releaseUrl: String = LATEST_RELEASE_URL,
+        releaseUrl: String,
     ): InstallLaunchResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         if (!apkFile.isFile) {
