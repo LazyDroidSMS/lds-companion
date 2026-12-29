@@ -10,6 +10,8 @@ data class Phone(
     /** Only if the user chose one. Everything else asks [title]. */
     val name: String? = null,
     val gateway: GatewayConfig,
+    /** Its admin API, if this app may manage the phone. */
+    val admin: GatewayConfig? = null,
 ) {
     /** What the user calls the phone, or else its address without http://. */
     val title: String get() = name ?: gateway.baseUrl.substringAfter("://")

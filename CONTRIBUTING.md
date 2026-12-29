@@ -18,10 +18,11 @@ Debug builds install as a separate app next to a release build. CI attaches one 
 ```
 app/src/main/java/io/github/jpbaking/smsgateway/companion/
 ├── CompanionApp.kt      app-wide singletons; connects only while the app is visible
-├── api/                 OkHttp client for the gateway API and event stream, certificate pinning
+├── api/                 OkHttp clients for the gateway API with its event stream and for the admin API, certificate pinning
 ├── sync/                one session for each phone: connection, message store, conversations, SIM choice for replies
 ├── contacts/            contact names and photos, contact search
 ├── data/                the saved phones (encrypted), and what has been read on each
+├── manage/              the screens that use the admin API of a phone
 └── ui/                  Jetpack Compose screens
 ```
 

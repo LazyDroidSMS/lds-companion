@@ -35,7 +35,7 @@ fun SettingsScreen(app: CompanionApp, sessions: SessionList, back: () -> Unit, o
                     val phone by session.phone.collectAsStateWithLifecycle()
                     val state by session.sync.state.collectAsStateWithLifecycle()
                     val address = phone.gateway.baseUrl.takeIf { phone.name != null }
-                    PageRow(Symbol.PHONE, phone.title, listOfNotNull(address, state.words()).joinToString("\n")) { open(Screen.Gateway(phone.id)) }
+                    PageRow(Symbol.PHONE, phone.title, listOfNotNull(address, state.words()).joinToString("\n")) { open(Screen.Phone(phone.id)) }
                 }
             }
             if (sessions.all.isEmpty()) {
@@ -58,5 +58,5 @@ fun SettingsScreen(app: CompanionApp, sessions: SessionList, back: () -> Unit, o
 
 /** A row that opens a page. */
 @Composable
-private fun PageRow(symbol: Symbol, title: String, detail: String, onClick: () -> Unit) =
+internal fun PageRow(symbol: Symbol, title: String, detail: String, onClick: () -> Unit) =
     SymbolRow(symbol, title, detail, onClick = onClick) { SymbolIcon(Symbol.MORE, tint = MaterialTheme.colorScheme.onSurfaceVariant) }

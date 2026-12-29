@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jpbaking.smsgateway.companion.CompanionApp
+import io.github.jpbaking.smsgateway.companion.manage.ManageScreen
 import io.github.jpbaking.smsgateway.companion.sync.Session
 import io.github.jpbaking.smsgateway.design.GatewayWindow
 
@@ -43,8 +44,13 @@ sealed interface Screen {
     data class NewMessage(val phone: String) : Screen
     data object Settings : Screen
 
-    /** These three sit on top of the settings. Without a [phone], it's for a new one. */
+    /** What there is about one phone, on top of the settings. */
+    data class Phone(val phone: String) : Screen
+
+    /** Without a [phone], it's for a new one. */
     data class Gateway(val phone: String?) : Screen
+    data class AdminLogin(val phone: String) : Screen
+    data class Manage(val phone: String) : Screen
     data object Backup : Screen
     data object Updates : Screen
 }
@@ -57,6 +63,9 @@ private val ScreenSaver = Saver<Screen, List<String>>(
             is Screen.NewMessage -> arrayListOf("new", it.phone)
             Screen.Settings -> arrayListOf("settings")
             is Screen.Gateway -> ArrayList(listOfNotNull("gateway", it.phone))
+            is Screen.Phone -> arrayListOf("phone", it.phone)
+            is Screen.AdminLogin -> arrayListOf("admin", it.phone)
+            is Screen.Manage -> arrayListOf("manage", it.phone)
             Screen.Backup -> arrayListOf("backup")
             Screen.Updates -> arrayListOf("updates")
         }
@@ -67,6 +76,9 @@ private val ScreenSaver = Saver<Screen, List<String>>(
             "new" -> Screen.NewMessage(it[1])
             "settings" -> Screen.Settings
             "gateway" -> Screen.Gateway(it.getOrNull(1))
+            "phone" -> Screen.Phone(it[1])
+            "admin" -> Screen.AdminLogin(it[1])
+            "manage" -> Screen.Manage(it[1])
             "backup" -> Screen.Backup
             "updates" -> Screen.Updates
             else -> Screen.Conversations
@@ -82,9 +94,20 @@ private fun CompanionRoot(app: CompanionApp) {
     }
     val home = { screen = Screen.Conversations }
     val settings = { screen = Screen.Settings }
-    val inSettings = screen is Screen.Gateway || screen == Screen.Backup || screen == Screen.Updates
+    fun phone(id: String) { screen = Screen.Phone(id) }
 
-    BackHandler(enabled = screen != Screen.Conversations) { if (inSettings) settings() else home() }
+    /** The screen below this one. */
+    fun back() {
+        when (val s = screen) {
+            is Screen.Gateway -> if (s.phone == null) settings() else phone(s.phone)
+            is Screen.AdminLogin -> phone(s.phone)
+            is Screen.Manage -> phone(s.phone)
+            is Screen.Phone, Screen.Backup, Screen.Updates -> settings()
+            else -> home()
+        }
+    }
+
+    BackHandler(enabled = screen != Screen.Conversations, onBack = ::back)
 
     /** Shows [content] for the phone with this ID, or goes back if it has been forgotten in the meantime. */
     @Composable
@@ -116,13 +139,18 @@ private fun CompanionRoot(app: CompanionApp) {
         is Screen.Gateway -> key(s.phone) {
             GatewayScreen(
                 app, remember(sessions, s.phone) { app.sessions.phones.all.firstOrNull { it.id == s.phone } },
-                back = settings,
-                // A new phone is there to be used. Whoever changes one comes from the settings.
-                saved = if (s.phone == null) home else settings,
-                forgotten = settings,
+                back = ::back,
+                // A new phone is there to be used. Whoever changes one goes back to where it was.
+                saved = if (s.phone == null) home else ::back,
                 restoreBackup = { screen = Screen.Backup },
             )
         }
+        is Screen.Phone -> ForPhone(s.phone) { PhoneScreen(app, it, back = settings, open = { next -> screen = next }) }
+        is Screen.AdminLogin -> ForPhone(s.phone) { session ->
+            val phone by session.phone.collectAsStateWithLifecycle()
+            AdminLoginScreen(app, phone, back = ::back, saved = { screen = Screen.Manage(s.phone) })
+        }
+        is Screen.Manage -> ForPhone(s.phone) { ManageScreen(app, it, back = ::back, edit = { screen = Screen.AdminLogin(s.phone) }) }
         Screen.Backup -> BackupScreen(app, back = settings)
         Screen.Updates -> UpdateScreen(app, back = settings)
     }
