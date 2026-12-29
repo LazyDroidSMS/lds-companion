@@ -123,7 +123,7 @@ fun LinkBanner(state: LinkState, openSettings: () -> Unit) {
         LinkState.Connecting -> LinearProgressIndicator(Modifier.fillMaxWidth())
         LinkState.Polling -> Banner(
             "No live updates, so this refreshes every 15 seconds. In the gateway app, turn on " +
-                "Settings → Event stream, and give this phone's API key the \"Follow the event stream\" permission.",
+                "Connect → Event stream, and give this phone's API key the \"Follow the event stream\" permission.",
             error = false,
         )
         is LinkState.Offline -> Banner(

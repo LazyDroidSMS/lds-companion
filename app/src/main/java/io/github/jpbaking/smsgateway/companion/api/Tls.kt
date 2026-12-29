@@ -21,7 +21,7 @@ import okhttp3.OkHttpClient
  * and nothing else that the system doesn't trust.
  */
 object Tls {
-    /** The same format the gateway shows under Settings → Server → Certificate. */
+    /** The same format the gateway shows under Connect → Server → Certificate. */
     fun fingerprint(cert: X509Certificate): String = format(MessageDigest.getInstance("SHA-256").digest(cert.encoded))
 
     fun format(bytes: ByteArray): String = bytes.joinToString(":") { "%02X".format(it) }

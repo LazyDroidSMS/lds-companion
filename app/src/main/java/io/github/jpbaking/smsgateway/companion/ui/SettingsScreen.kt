@@ -91,7 +91,7 @@ fun SettingsScreen(app: CompanionApp, back: () -> Unit) {
             return null
         }
         if (apiKey.isBlank()) {
-            error = "Enter an API key. Create one in the gateway app under Settings → API keys."
+            error = "Enter an API key. Create one in the gateway app under Connect → API keys."
             return null
         }
         val p = pin.takeIf { it.isNotBlank() }?.let {
@@ -190,7 +190,7 @@ fun SettingsScreen(app: CompanionApp, back: () -> Unit) {
             if (GatewayUrl.normalize(url)?.let(GatewayUrl::isUnencrypted) == true) {
                 Text(
                     "This address isn't encrypted (http://). Anyone on the same network can read the API key " +
-                        "and your messages. Turn on HTTPS in the gateway app (Settings → Server) and use the " +
+                        "and your messages. Turn on HTTPS in the gateway app (Connect → Server) and use the " +
                         "https:// address, or only use this on a network you trust.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
@@ -272,7 +272,7 @@ fun SettingsScreen(app: CompanionApp, back: () -> Unit) {
                     Text("Self-signed certificate", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "Only for a gateway serving HTTPS with its own self-signed certificate. Paste the SHA-256 " +
-                            "fingerprint from the gateway's Settings → Server → Certificate, or leave it empty: if " +
+                            "fingerprint from the gateway's Connect → Server → Certificate, or leave it empty: if " +
                             "the certificate isn't trusted, Save shows its fingerprint to compare and trust.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -304,7 +304,7 @@ fun SettingsScreen(app: CompanionApp, back: () -> Unit) {
             UpdateCard(app)
 
             Text(
-                "For live updates, turn on Settings → Event stream in the gateway app. Without it, this app " +
+                "For live updates, turn on Connect → Event stream in the gateway app. Without it, this app " +
                     "refreshes every 15 seconds while it's open. Nothing is fetched while the app is closed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -328,7 +328,7 @@ fun SettingsScreen(app: CompanionApp, back: () -> Unit) {
             title = { Text("Trust this certificate?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("The gateway's certificate isn't signed by a known authority. Trust it only if this fingerprint matches the one in the gateway app (Settings → Server → Certificate).")
+                    Text("The gateway's certificate isn't signed by a known authority. Trust it only if this fingerprint matches the one in the gateway app (Connect → Server → Certificate).")
                     Text(o.fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     Text("${o.subject}\nValid until ${o.expires}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
