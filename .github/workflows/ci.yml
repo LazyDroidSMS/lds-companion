@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the shared folders with their home in LazyDroidSMS
+        run: scripts/check-shared.sh
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      # The release variant is built too (with the debug key), so that a tagged release is never the
+      # first time it is built.
+      - name: Build, test and lint
+        run: |
+          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug \
+            :design:testDebugUnitTest :backup:testDebugUnitTest :updater:testDebugUnitTest :app:assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lds-companion-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

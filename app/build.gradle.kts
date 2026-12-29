@@ -7,13 +7,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Same signing setup as the gateway app: release signing comes from environment variables, and
-// without them release builds fall back to the debug key.
+// Release signing comes from environment variables. Without them, release builds fall back to the debug key.
 val signingKeystore: String? = System.getenv("SIGNING_KEYSTORE_PATH")
-
-// In-app Help opens the docs on GitHub. A release build (VERSION_NAME comes from its tag) opens
-// them at that tag, so they describe the installed version. Other builds open main.
-val docsRef: String = System.getenv("VERSION_NAME")?.let { "v" + it.removePrefix("v") } ?: "main"
 
 android {
     namespace = "io.github.jpbaking.smsgateway.companion"
@@ -22,12 +17,11 @@ android {
     defaultConfig {
         applicationId = "io.github.jpbaking.smsgateway.companion"
         minSdk = 28
-        // Same as the gateway, which has to stay on 36 (see app/build.gradle.kts). From 37 this app
-        // would also need a permission to reach a gateway on the local network.
+        // Same as LazyDroidSMS, which has to stay on 36 for now. From 37 this app would also need a
+        // permission to reach a gateway on the local network.
         targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "0.1.0-dev"
-        buildConfigField("String", "DOCS_REF", "\"$docsRef\"")
     }
 
     signingConfigs {
@@ -45,7 +39,6 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            buildConfigField("String", "DOCS_REF", "\"main\"")
         }
         release {
             isMinifyEnabled = false

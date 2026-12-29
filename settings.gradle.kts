@@ -12,9 +12,9 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "lazy-droid-sms"
+rootProject.name = "lds-companion"
 include(":app")
-include(":companion")
+// Copies from LazyDroidSMS. See CONTRIBUTING.md.
 include(":backup")
 include(":updater")
 include(":design")

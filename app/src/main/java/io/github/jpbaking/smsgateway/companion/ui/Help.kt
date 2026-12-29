@@ -5,14 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import io.github.jpbaking.smsgateway.companion.BuildConfig
 
 /**
- * A page of the user guide in `docs/`, e.g. `"companion.md#set-up"`, on GitHub. A release build
- * links to its own tag, so the page describes the version that is installed.
+ * A page of the user guide, e.g. `"companion.md#set-up"`. It is in the `docs/` folder of LazyDroidSMS,
+ * which has versions of its own, so this opens the newest.
  */
 fun docsUrl(page: String): String =
-    "https://github.com/LazyDroidSMS/lazy-droid-sms/blob/${BuildConfig.DOCS_REF}/docs/$page"
+    "https://github.com/LazyDroidSMS/lazy-droid-sms/blob/main/docs/$page"
 
 /** Opens [url] in the browser, or says so if there's no browser to open it in. */
 fun openUrl(context: Context, url: String) {
