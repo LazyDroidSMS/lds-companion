@@ -124,11 +124,11 @@ internal fun ConnectionForm(
             error = kind.addressMissing
             return null
         }
-        if (key.isBlank()) {
+        if (sendable(key).isEmpty()) {
             error = kind.keyMissing
             return null
         }
-        if (key.trim().startsWith(kind.otherKey)) {
+        if (sendable(key).startsWith(kind.otherKey)) {
             error = kind.otherKeyProblem
             return null
         }
@@ -138,14 +138,14 @@ internal fun ConnectionForm(
                 return null
             }
         }
-        val accessId = accessClientId.trim().takeIf { it.isNotEmpty() }
-        val accessSecret = accessClientSecret.trim().takeIf { it.isNotEmpty() }
+        val accessId = sendable(accessClientId).ifEmpty { null }
+        val accessSecret = sendable(accessClientSecret).ifEmpty { null }
         if ((accessId == null) != (accessSecret == null)) {
             error = "Enter both the Cloudflare Access client ID and client secret, or leave both empty."
             accessExpanded = true
             return null
         }
-        val config = GatewayConfig(base, key.trim(), p, accessId, accessSecret)
+        val config = GatewayConfig(base, sendable(key), p, accessId, accessSecret)
         problem(config)?.let {
             error = it
             return null
@@ -281,6 +281,9 @@ internal fun ConnectionForm(
         )
     }
 }
+
+/** Only what can go into the header of a request. Everything else can't be part of a key anyway, and comes from copying. */
+internal fun sendable(secret: String): String = secret.filter { it in '!'..'~' }
 
 /** What opens a whole gateway stays out of what Android keeps for an app in the background. So it has to be typed again after that. */
 @Composable

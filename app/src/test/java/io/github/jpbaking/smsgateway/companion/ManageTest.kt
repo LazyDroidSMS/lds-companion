@@ -3,6 +3,7 @@ package io.github.jpbaking.smsgateway.companion
 import io.github.jpbaking.smsgateway.companion.manage.ago
 import io.github.jpbaking.smsgateway.companion.manage.allowed
 import io.github.jpbaking.smsgateway.companion.manage.toggled
+import io.github.jpbaking.smsgateway.companion.ui.sendable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,5 +26,11 @@ class ManageTest {
         assertEquals("1 minute ago", ago(minute, "ago"))
         assertEquals("47 hours ago", ago(47 * 60 * minute, "ago"))
         assertEquals("2 days ago", ago(48 * 60 * minute, "ago"))
+    }
+
+    @Test
+    fun `keeps only what a header can have`() {
+        assertEquals("sga-7k3m-ab", sendable(" sga-7k3m-\u200Bab\n"))
+        assertEquals("", sendable(" \u2026"))
     }
 }
