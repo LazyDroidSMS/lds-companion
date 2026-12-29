@@ -95,12 +95,14 @@ class GatewaySync(private val config: StateFlow<GatewayConfig?>, private val onF
         _sims.value = emptyList()
         _loaded.value = false
         _hasMore.value = false
+        _state.value = LinkState.Connecting
     }
 
     private suspend fun stayConnected(c: GatewayClient, cfg: GatewayConfig): Nothing {
         var failures = 0
+        // Not again for each retry, or the screen would keep changing while the gateway doesn't answer.
+        if (_state.value !is LinkState.Live) _state.value = LinkState.Connecting
         while (true) {
-            if (_state.value !is LinkState.Live) _state.value = LinkState.Connecting
             try {
                 c.events(lastEventId).collect { signal ->
                     when (signal) {

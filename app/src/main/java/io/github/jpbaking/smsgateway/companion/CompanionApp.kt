@@ -15,6 +15,7 @@ import io.github.jpbaking.smsgateway.companion.data.CompanionBackupCodec
 import io.github.jpbaking.smsgateway.companion.data.ReadState
 import io.github.jpbaking.smsgateway.companion.data.Settings
 import io.github.jpbaking.smsgateway.companion.sync.GatewaySync
+import io.github.jpbaking.smsgateway.design.LookStore
 import io.github.jpbaking.smsgateway.updater.AppUpdater
 import kotlinx.coroutines.launch
 
@@ -34,9 +35,12 @@ class CompanionApp : Application(), BackupHost {
         private set
     lateinit var updater: AppUpdater
         private set
+    lateinit var look: LookStore
+        private set
 
     override fun onCreate() {
         super.onCreate()
+        look = LookStore(this)
         settings = Settings(this)
         readState = ReadState(this)
         contacts = Contacts(this)

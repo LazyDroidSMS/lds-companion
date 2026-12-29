@@ -128,6 +128,22 @@ class GatewaySyncTest {
     }
 
     @Test
+    fun `stays offline while it tries again`() = runBlocking {
+        val sync = sync(key = "wrong")
+        val seen = CopyOnWriteArrayList<LinkState>()
+        val watch = launch(Dispatchers.Unconfined) { sync.state.collect { seen += it } }
+        val job = launch(Dispatchers.Default) { sync.runWhileVisible() }
+        withTimeout(10_000) {
+            while (requests.count { it.path == "/api/v1/events" } < 2) kotlinx.coroutines.delay(100)
+        }
+        job.cancelAndJoin()
+        watch.cancelAndJoin()
+        val offline = seen.indexOfFirst { it is LinkState.Offline }
+        assertTrue(offline >= 0)
+        assertTrue("$seen", seen.drop(offline).all { it is LinkState.Offline })
+    }
+
+    @Test
     fun `reports a Cloudflare Access refusal as offline instead of polling`() = runBlocking {
         eventsResponse = {
             MockResponse()

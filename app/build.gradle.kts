@@ -93,6 +93,7 @@ kotlin {
 
 dependencies {
     implementation(project(":backup"))
+    implementation(project(":design"))
     implementation(project(":updater"))
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 

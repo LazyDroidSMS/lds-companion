@@ -1,8 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Companion" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/brand_background</item>
-        <item name="android:statusBarColor">@color/brand_background</item>
-        <item name="android:navigationBarColor">@color/brand_background</item>
+    <!-- Only for the moment until the screen is drawn. From then on, the look comes from the design module. -->
+    <style name="Theme.Companion" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
         <item name="android:colorAccent">@color/brand_green</item>
     </style>
 </resources>

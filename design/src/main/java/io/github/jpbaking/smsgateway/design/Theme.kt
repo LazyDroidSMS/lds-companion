@@ -96,7 +96,7 @@ private val Light = lightColorScheme(
 
 /** The colors that Material has no name for. */
 @Immutable
-class Palette(
+data class Palette(
     val dark: Boolean,
     /** The header, and what is on it. */
     val head: Color, val onHead: Color, val onHeadMuted: Color, val bubble: Color, val eyes: Color,
@@ -134,6 +134,10 @@ private val LightPalette = Palette(
     good = Color(0xFF15803D), warn = Color(0xFFA16207),
 )
 
+/** Gateway SMS, the companion app, has a header in the cyan of the icon, so that nobody mixes the two apps up. */
+private val CompanionDarkPalette = DarkPalette.copy(head = Color(0xFF0B4F57), onHeadMuted = Color(0xFFB5E8EE), bubble = Color(0xFF6EE8F0), eyes = Color(0xFF04282D))
+private val CompanionLightPalette = LightPalette.copy(head = Color(0xFF0B6470), onHeadMuted = Color(0xFFCBF1F5), bubble = Color(0xFF8FF0F6), eyes = Color(0xFF04383F))
+
 /** Titles in the font of the website. Everything else is in the font of the phone. */
 @OptIn(ExperimentalTextApi::class)
 private val Titles = FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { Font(R.font.space_grotesk, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight))) })
@@ -159,15 +163,19 @@ fun Look.isDark(): Boolean = when (this) {
 }
 
 @Composable
-fun GatewayTheme(dark: Boolean, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalPalette provides if (dark) DarkPalette else LightPalette) {
+fun GatewayTheme(dark: Boolean, companion: Boolean = false, content: @Composable () -> Unit) {
+    val colors = when {
+        companion -> if (dark) CompanionDarkPalette else CompanionLightPalette
+        else -> if (dark) DarkPalette else LightPalette
+    }
+    CompositionLocalProvider(LocalPalette provides colors) {
         MaterialTheme(colorScheme = if (dark) Dark else Light, typography = Type, content = content)
     }
 }
 
 /** [GatewayTheme] for a whole activity, with the bars of the system in fitting colors. */
 @Composable
-fun ComponentActivity.GatewayWindow(store: LookStore, content: @Composable () -> Unit) {
+fun ComponentActivity.GatewayWindow(store: LookStore, companion: Boolean = false, content: @Composable () -> Unit) {
     val look by store.look.collectAsStateWithLifecycle()
     val dark = look.isDark()
     DisposableEffect(dark) {
@@ -181,5 +189,5 @@ fun ComponentActivity.GatewayWindow(store: LookStore, content: @Composable () ->
         window.setBackgroundDrawable((if (dark) Dark else Light).background.toArgb().toDrawable())
         onDispose { }
     }
-    GatewayTheme(dark, content)
+    GatewayTheme(dark, companion, content)
 }

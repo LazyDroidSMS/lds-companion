@@ -17,13 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -31,7 +29,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,16 +41,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jpbaking.smsgateway.companion.CompanionApp
-import io.github.jpbaking.smsgateway.companion.R
 import io.github.jpbaking.smsgateway.companion.sync.Conversation
 import io.github.jpbaking.smsgateway.companion.sync.Conversations
 import io.github.jpbaking.smsgateway.companion.sync.LinkState
+import io.github.jpbaking.smsgateway.design.Header
+import io.github.jpbaking.smsgateway.design.HeaderButton
+import io.github.jpbaking.smsgateway.design.Pose
+import io.github.jpbaking.smsgateway.design.Symbol
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,6 +62,8 @@ fun ConversationListScreen(
     openThread: (key: String, address: String) -> Unit,
     newMessage: () -> Unit,
     openSettings: () -> Unit,
+    openGateway: () -> Unit,
+    openUpdates: () -> Unit,
 ) {
     val messages by app.sync.messages.collectAsStateWithLifecycle()
     val state by app.sync.state.collectAsStateWithLifecycle()
@@ -97,34 +98,20 @@ fun ConversationListScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Messages") },
-                actions = {
-                    HelpButton("companion.md")
-                    IconButton(onClick = openSettings) {
-                        Icon(painterResource(R.drawable.ic_settings), contentDescription = "Settings")
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            if (state != LinkState.NotConfigured) {
-                ExtendedFloatingActionButton(
-                    onClick = newMessage,
-                    icon = { Icon(painterResource(R.drawable.ic_chat_add), contentDescription = null) },
-                    text = { Text("Start chat") },
-                )
-            }
+            Header("Messages", state.words(), Pose.MESSAGES, asleep = state.asleep, buttons = {
+                HeaderButton("Start chat", Symbol.ADD, main = true, enabled = state != LinkState.NotConfigured, onClick = newMessage)
+                HeaderButton("Settings", Symbol.SETTINGS, onClick = openSettings)
+            })
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            LinkBanner(state, openSettings)
-            UpdateBanner(app, openSettings)
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).consumeWindowInsets(padding), horizontalAlignment = Alignment.CenterHorizontally) {
+            LinkNotice(state, openGateway)
+            UpdateNotice(app, openUpdates)
             if (!permitted && state != LinkState.NotConfigured) {
-                Banner(
+                Notice(
                     "Allow contacts to see names instead of numbers.",
-                    error = false,
+                    Symbol.PEOPLE,
                     action = "Allow",
                     onAction = { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) },
                 )
@@ -144,8 +131,8 @@ fun ConversationListScreen(
                 when {
                     state == LinkState.NotConfigured -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            EmptyState("Connect to your gateway", "Enter the gateway's URL and an API key.")
-                            OutlinedButton(onClick = openSettings) { Text("Open settings") }
+                            EmptyState("Connect to your gateway", "Enter the gateway's URL and an API key.", asleep = true)
+                            Button(onClick = openGateway) { Text("Connect") }
                         }
                     }
                     !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -154,11 +141,14 @@ fun ConversationListScreen(
                     conversations.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
                         item { EmptyState("No messages yet", "Texts the gateway sends and receives show up here.") }
                     }
-                    else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                        items(conversations, key = { it.key }) { c ->
+                    else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = padding.calculateBottomPadding() + 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        itemsIndexed(conversations, key = { _, c -> c.key }) { i, c ->
                             val readTo = maxOf(baseline, readUpTo[c.key] ?: 0L)
-                            ConversationRow(app, c, known[c.address], Conversations.unreadCount(c, readTo)) {
-                                openThread(c.key, c.address)
+                            Column(Modifier.cardRow(i, conversations.size)) {
+                                RowLine(i)
+                                ConversationRow(app, c, known[c.address], Conversations.unreadCount(c, readTo)) {
+                                    openThread(c.key, c.address)
+                                }
                             }
                         }
                         if (hasMore) {
@@ -209,7 +199,7 @@ private fun ConversationRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     contact?.name ?: app.contacts.format(c.address),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -251,8 +241,6 @@ private fun ConversationRow(
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         )
                     }
-                } else {
-                    Spacer(Modifier.size(0.dp))
                 }
             }
         }

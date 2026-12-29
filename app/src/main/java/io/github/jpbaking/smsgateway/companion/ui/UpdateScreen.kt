@@ -7,21 +7,15 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,7 +25,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -42,6 +35,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jpbaking.smsgateway.backup.BackupManager
 import io.github.jpbaking.smsgateway.companion.BuildConfig
 import io.github.jpbaking.smsgateway.companion.CompanionApp
+import io.github.jpbaking.smsgateway.design.Header
+import io.github.jpbaking.smsgateway.design.HeaderSymbol
+import io.github.jpbaking.smsgateway.design.Muted
+import io.github.jpbaking.smsgateway.design.Page
+import io.github.jpbaking.smsgateway.design.Section
+import io.github.jpbaking.smsgateway.design.SwitchRow
+import io.github.jpbaking.smsgateway.design.Symbol
+import io.github.jpbaking.smsgateway.design.Wrong
+import io.github.jpbaking.smsgateway.design.bytes
 import io.github.jpbaking.smsgateway.updater.ApkInstaller
 import io.github.jpbaking.smsgateway.updater.InstallLaunchResult
 import io.github.jpbaking.smsgateway.updater.ReleaseInfo
@@ -51,7 +53,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun UpdateCard(app: CompanionApp) {
+internal fun UpdateScreen(app: CompanionApp, back: () -> Unit) {
     val context = LocalContext.current
     val state by app.updater.state.collectAsStateWithLifecycle()
     val config by app.updater.config.collectAsStateWithLifecycle()
@@ -134,20 +136,17 @@ internal fun UpdateCard(app: CompanionApp) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Updates", style = MaterialTheme.typography.titleSmall)
-            Text(
+    Page(header = {
+        Header("Updates", "Version ${BuildConfig.VERSION_NAME}", back = back, help = { openHelp(context, "settings.md#updates") }, art = { HeaderSymbol(Symbol.UPDATE) })
+    }) {
+        Section("New versions", Symbol.UPDATE) {
+            Muted(
                 "Checks GitHub for the latest published release (drafts and pre-releases are ignored). " +
                     "By default, updates open the release page in your browser.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (BuildConfig.DEBUG) {
-                Text(
+                Muted(
                     "This is a debug build. Installing a published release installs it alongside this app.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -195,10 +194,8 @@ internal fun UpdateCard(app: CompanionApp) {
                     }
                     Text(heading, style = MaterialTheme.typography.bodyMedium)
                     if (s.release.notes.isNotBlank()) {
-                        Text(
+                        Muted(
                             s.release.notes.take(400),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -212,9 +209,9 @@ internal fun UpdateCard(app: CompanionApp) {
 
                 is UpdateState.Downloading -> {
                     val progressText = if (s.totalBytes > 0L) {
-                        "Downloading ${s.release.tagName} (${formatUpdateBytes(s.bytesDownloaded)} / ${formatUpdateBytes(s.totalBytes)})…"
+                        "Downloading ${s.release.tagName} (${bytes(s.bytesDownloaded)} / ${bytes(s.totalBytes)})…"
                     } else {
-                        "Downloading ${s.release.tagName} (${formatUpdateBytes(s.bytesDownloaded)})…"
+                        "Downloading ${s.release.tagName} (${bytes(s.bytesDownloaded)})…"
                     }
                     Text(progressText, style = MaterialTheme.typography.bodyMedium)
                     if (s.totalBytes > 0L) {
@@ -233,11 +230,9 @@ internal fun UpdateCard(app: CompanionApp) {
                     }
                     Text(summary, style = MaterialTheme.typography.bodyMedium)
                     if (!canInstall) {
-                        Text(
+                        Muted(
                             "Install permission is not granted, so the default action opens the GitHub release page. " +
                                 "Or allow in-app installs to install directly.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -271,7 +266,7 @@ internal fun UpdateCard(app: CompanionApp) {
                 }
 
                 is UpdateState.Error -> {
-                    Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Wrong(s.message)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { app.updater.checkForUpdates() }) { Text("Check again") }
                         TextButton(onClick = { openRelease(context, s.release) }) { Text("Release page") }
@@ -280,35 +275,26 @@ internal fun UpdateCard(app: CompanionApp) {
             }
 
             installError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Wrong(it)
             }
 
             HorizontalDivider()
 
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text("Auto-update (non-major)", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Periodically checks GitHub and installs minor/patch updates automatically on Android 12+ " +
+            SwitchRow(
+                label = "Auto-update (non-major)",
+                detail = "Periodically checks GitHub and installs minor/patch updates automatically on Android 12+ " +
                             "(when install permission is granted). Major upgrades always need manual action.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = config.autoUpdateEnabled,
-                    onCheckedChange = { enable ->
-                        if (enable && !app.backupManager.hasWritableFolder()) {
-                            folderDialogFor = "auto_update"
-                        } else if (enable) {
-                            enableAutoUpdate()
-                        } else {
-                            app.updater.setAutoUpdateEnabled(false)
-                        }
-                    },
-                )
-            }
+                checked = config.autoUpdateEnabled,
+                onCheckedChange = { enable ->
+                    if (enable && !app.backupManager.hasWritableFolder()) {
+                        folderDialogFor = "auto_update"
+                    } else if (enable) {
+                        enableAutoUpdate()
+                    } else {
+                        app.updater.setAutoUpdateEnabled(false)
+                    }
+                },
+            )
 
             if (config.autoUpdateEnabled) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -320,23 +306,15 @@ internal fun UpdateCard(app: CompanionApp) {
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Only on Wi-Fi", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "Auto-update waits for Wi-Fi that isn't set as metered. Turn off to also use mobile data.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(checked = config.wifiOnly, onCheckedChange = app.updater::setWifiOnly)
-                }
+                SwitchRow(
+                    label = "Only on Wi-Fi",
+                    detail = "Auto-update waits for Wi-Fi that isn't set as metered. Turn off to also use mobile data.",
+                    checked = config.wifiOnly,
+                    onCheckedChange = app.updater::setWifiOnly,
+                )
                 if (!canInstall) {
-                    Text(
+                    Muted(
                         "In-app install permission is off, so updates will default to opening the release page.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = {
                         context.startActivity(ApkInstaller.unknownSourcesSettingsIntent(context))
@@ -345,10 +323,8 @@ internal fun UpdateCard(app: CompanionApp) {
             }
 
             if (config.lastCheckedAtMs > 0L) {
-                Text(
+                Muted(
                     "Last checked: ${formatCheckedTime(config.lastCheckedAtMs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -377,21 +353,21 @@ internal fun UpdateCard(app: CompanionApp) {
 }
 
 @Composable
-internal fun UpdateBanner(app: CompanionApp, openSettings: () -> Unit) {
+internal fun UpdateNotice(app: CompanionApp, openUpdates: () -> Unit) {
     val context = LocalContext.current
     val state by app.updater.state.collectAsStateWithLifecycle()
     when (val s = state) {
         is UpdateState.ReadyToInstall -> {
             val canInstall = ApkInstaller.canRequestPackageInstalls(context)
-            Banner(
+            Notice(
                 text = "Update ${s.release.tagName} is downloaded and ready.",
-                error = false,
+                symbol = Symbol.UPDATE,
                 action = if (canInstall) "Install" else "Release page",
                 onAction = {
                     if (canInstall) {
                         when (app.updater.install(context)) {
                             is InstallLaunchResult.NeedsPermission -> app.updater.openReleasePage(context, s.release)
-                            InstallLaunchResult.NeedsBackupFolder -> openSettings()
+                            InstallLaunchResult.NeedsBackupFolder -> openUpdates()
                             else -> Unit
                         }
                     } else {
@@ -406,23 +382,17 @@ internal fun UpdateBanner(app: CompanionApp, openSettings: () -> Unit) {
             } else {
                 "Update ${s.release.tagName} is available."
             }
-            Banner(
+            Notice(
                 text = text,
-                error = false,
+                symbol = Symbol.UPDATE,
                 action = "Release page",
                 onAction = {
-                    if (!app.updater.openReleasePage(context, s.release)) openSettings()
+                    if (!app.updater.openReleasePage(context, s.release)) openUpdates()
                 },
             )
         }
         else -> Unit
     }
-}
-
-private fun formatUpdateBytes(bytes: Long): String = when {
-    bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
-    bytes >= 1L shl 10 -> "%.0f KB".format(bytes / (1L shl 10).toDouble())
-    else -> "$bytes B"
 }
 
 private fun formatCheckedTime(millis: Long): String =

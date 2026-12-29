@@ -20,17 +20,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -40,7 +40,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,22 +52,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jpbaking.smsgateway.companion.CompanionApp
-import io.github.jpbaking.smsgateway.companion.R
 import io.github.jpbaking.smsgateway.companion.api.Message
 import io.github.jpbaking.smsgateway.companion.api.Sim
 import io.github.jpbaking.smsgateway.companion.sync.Conversations
 import io.github.jpbaking.smsgateway.companion.sync.LinkState
+import io.github.jpbaking.smsgateway.design.Bubble
+import io.github.jpbaking.smsgateway.design.Header
+import io.github.jpbaking.smsgateway.design.Symbol
+import io.github.jpbaking.smsgateway.design.SymbolIcon
+import io.github.jpbaking.smsgateway.design.palette
+import io.github.jpbaking.smsgateway.design.symbolSize
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Unit, openSettings: () -> Unit) {
+fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Unit, openGateway: () -> Unit) {
     val all by app.sync.messages.collectAsStateWithLifecycle()
     val sims by app.sync.sims.collectAsStateWithLifecycle()
     val state by app.sync.state.collectAsStateWithLifecycle()
@@ -117,28 +119,12 @@ fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Un
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = back) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
-                    }
-                },
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(key, contact, size = 36.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(contact?.name ?: app.contacts.format(replyTo), maxLines = 1)
-                            if (contact != null) {
-                                Text(
-                                    app.contacts.format(replyTo),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                },
+            Header(
+                contact?.name ?: app.contacts.format(replyTo),
+                listOfNotNull(app.contacts.format(replyTo).takeIf { contact != null }, state.words().takeIf { state.asleep }).joinToString("\n").ifEmpty { null },
+                asleep = state.asleep,
+                back = back,
+                art = { Avatar(key, contact, size = 52.dp) },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -149,14 +135,15 @@ fun ThreadScreen(app: CompanionApp, key: String, address: String, back: () -> Un
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .imePadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            LinkBanner(state, openSettings)
+            LinkNotice(state, openGateway)
             LazyColumn(
                 state = listState,
                 reverseLayout = true,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.weight(1f).readable(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
             ) {
                 if (messages.isEmpty()) {
                     item { EmptyState("New conversation", "Your message goes out through the gateway.") }
@@ -218,7 +205,7 @@ private fun Bubble(m: Message, showSim: Boolean, sims: List<Sim>, onRetry: () ->
     val context = LocalContext.current
     val failed = m.status == "failed"
     val bubbleColor = when {
-        m.incoming -> MaterialTheme.colorScheme.surfaceContainerHigh
+        m.incoming -> MaterialTheme.colorScheme.surfaceContainerHighest
         failed -> MaterialTheme.colorScheme.error.copy(alpha = 0.25f)
         else -> MaterialTheme.colorScheme.primaryContainer
     }
@@ -251,13 +238,33 @@ private fun Bubble(m: Message, showSim: Boolean, sims: List<Sim>, onRetry: () ->
             }
             if (!m.incoming) add(statusText(m))
         }.filter { it.isNotEmpty() }
-        Text(
-            parts.joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        )
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (!m.incoming) StatusMark(m.status)
+            Text(
+                parts.joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
+}
+
+/** The same marks as in the gateway app. The words next to it say the same. */
+@Composable
+private fun StatusMark(status: String) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val (symbol, tint) = when (status) {
+        "queued", "sending" -> Symbol.TIME to muted
+        "sent" -> Symbol.TICK to muted
+        "delivered" -> Symbol.GOOD to palette.good
+        "failed" -> Symbol.FAILED to MaterialTheme.colorScheme.error
+        else -> return
+    }
+    SymbolIcon(symbol, Modifier.symbolSize(15.dp), tint = tint)
 }
 
 private fun statusText(m: Message): String = when (m.status) {
@@ -286,15 +293,15 @@ private fun Composer(
     canSend: Boolean,
     onSend: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.wrapContentWidth().readable().padding(horizontal = 14.dp, vertical = 6.dp)) {
             if (sim != null) {
                 var open by remember { mutableStateOf(false) }
                 Box {
                     AssistChip(
                         onClick = { if (sims.size > 1) open = true },
                         label = { Text(if (sims.size > 1 && autoPicked) "${sim.label} (auto)" else sim.label) },
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_sim), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        leadingIcon = { SymbolIcon(Symbol.SIM, Modifier.symbolSize(18.dp)) },
                     )
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                         sims.forEach { s ->
@@ -316,6 +323,8 @@ private fun Composer(
                     shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                         disabledIndicatorColor = Color.Transparent,
@@ -323,7 +332,7 @@ private fun Composer(
                 )
                 Spacer(Modifier.width(8.dp))
                 FilledIconButton(onClick = onSend, enabled = canSend) {
-                    Icon(painterResource(R.drawable.ic_send), contentDescription = "Send")
+                    SymbolIcon(Symbol.SEND, description = "Send")
                 }
             }
         }

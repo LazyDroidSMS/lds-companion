@@ -6,19 +6,22 @@ import android.net.Uri
 import android.text.format.DateFormat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,13 +35,17 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.jpbaking.smsgateway.companion.R
 import io.github.jpbaking.smsgateway.companion.contacts.Contact
 import io.github.jpbaking.smsgateway.companion.sync.LinkState
+import io.github.jpbaking.smsgateway.design.Bubble
+import io.github.jpbaking.smsgateway.design.Pose
+import io.github.jpbaking.smsgateway.design.Symbol
+import io.github.jpbaking.smsgateway.design.SymbolIcon
+import io.github.jpbaking.smsgateway.design.palette
+import io.github.jpbaking.smsgateway.design.symbolSize
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -70,7 +77,7 @@ fun Avatar(key: String, contact: Contact?, size: Dp = 44.dp) {
         when {
             p != null -> Image(p, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
             initial != null -> Text(initial.toString(), style = MaterialTheme.typography.titleMedium, color = Color.White)
-            else -> Icon(painterResource(R.drawable.ic_person), contentDescription = null, tint = Color.White)
+            else -> SymbolIcon(Symbol.PERSON, Modifier.symbolSize(size * 0.55f), tint = Color.White)
         }
     }
 }
@@ -115,57 +122,88 @@ fun formatDay(millis: Long): String {
 
 fun isSameDay(a: Long, b: Long): Boolean = zoned(a).toLocalDate() == zoned(b).toLocalDate()
 
-/** A strip under the top bar that says when the app isn't live. */
+/** What the header says about the connection. */
+fun LinkState.words(): String = when (this) {
+    LinkState.NotConfigured -> "Not set up yet"
+    LinkState.Connecting -> "Connecting…"
+    LinkState.Live -> "Connected to the gateway"
+    LinkState.Polling -> "Connected, without live updates"
+    is LinkState.Offline -> "Not connected to the gateway"
+}
+
+/** Whether headers are grey: nothing comes in, and nothing can go out. */
+val LinkState.asleep: Boolean get() = this is LinkState.Offline || this == LinkState.NotConfigured
+
+/** Under the header: says when the app isn't live, and what to do about it. */
 @Composable
-fun LinkBanner(state: LinkState, openSettings: () -> Unit) {
+fun LinkNotice(state: LinkState, openGateway: () -> Unit) {
     when (state) {
         LinkState.Live, LinkState.NotConfigured -> Unit
         LinkState.Connecting -> LinearProgressIndicator(Modifier.fillMaxWidth())
-        LinkState.Polling -> Banner(
+        LinkState.Polling -> Notice(
             "No live updates, so this refreshes every 15 seconds. In the gateway app, turn on " +
                 "Connect → Event stream, and give this phone's API key the \"Follow the event stream\" permission.",
-            error = false,
+            Symbol.LIVE,
         )
-        is LinkState.Offline -> Banner(
+        is LinkState.Offline -> Notice(
             text = when {
                 state.authFailed -> "The gateway didn't accept the API key."
                 state.certProblem -> "The gateway's certificate isn't trusted."
                 else -> "Can't reach the gateway: ${state.message}. Retrying…"
             },
+            symbol = Symbol.WARNING,
             error = true,
             action = if (state.authFailed || state.certProblem) "Settings" else null,
-            onAction = openSettings,
+            onAction = openGateway,
         )
     }
 }
 
+/** A small card above a list, with something to know or to do. */
 @Composable
-fun Banner(text: String, error: Boolean, action: String? = null, onAction: () -> Unit = {}) {
-    Surface(
-        color = if (error) MaterialTheme.colorScheme.errorContainerCompat() else MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.fillMaxWidth(),
+fun Notice(text: String, symbol: Symbol, error: Boolean = false, action: String? = null, onAction: () -> Unit = {}) {
+    Row(
+        Modifier.readable().padding(horizontal = 14.dp).padding(top = 12.dp).clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest).heightIn(min = 48.dp)
+            .padding(start = 16.dp, end = if (action == null) 16.dp else 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            if (action != null) {
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = onAction) { Text(action) }
-            }
-        }
+        SymbolIcon(symbol, Modifier.symbolSize(20.dp), tint = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+        if (action != null) TextButton(onClick = onAction) { Text(action) }
     }
 }
 
-/** The palette doesn't set errorContainer, so make a dark one from the error colour. */
+/** Lines of full width would be hard to read on a tablet or an unfolded phone. */
+fun Modifier.readable(): Modifier = widthIn(max = 720.dp).fillMaxWidth()
+
+/** Row [index] of [count] rows that look like one card together. A real card would have to be built as a whole, however long the list is. */
 @Composable
-private fun androidx.compose.material3.ColorScheme.errorContainerCompat(): Color = error.copy(alpha = 0.18f)
+fun Modifier.cardRow(index: Int, count: Int): Modifier {
+    val top = if (index == 0) 20.dp else 0.dp
+    val bottom = if (index == count - 1) 20.dp else 0.dp
+    return readable().padding(horizontal = 14.dp).clip(RoundedCornerShape(top, top, bottom, bottom)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+}
+
+/** The line between two of them. */
+@Composable
+fun RowLine(index: Int) {
+    if (index > 0) HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp))
+}
 
 @Composable
-fun EmptyState(title: String, body: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+fun EmptyState(title: String, body: String? = null, modifier: Modifier = Modifier, asleep: Boolean = false) {
+    Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // On a head of its own color, as the bubble is too light for a light background.
+        Box(Modifier.size(96.dp).clip(CircleShape).background(if (asleep) palette.asleepHead else palette.head), Alignment.Center) {
+            Bubble(pose = Pose.MESSAGES, asleep = asleep)
+        }
+        Spacer(Modifier.size(16.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         if (body != null) {
-            Spacer(Modifier.size(8.dp))
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.size(6.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 }
