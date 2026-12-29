@@ -4,7 +4,11 @@ import io.github.jpbaking.smsgateway.companion.api.ApiException
 import io.github.jpbaking.smsgateway.companion.api.GatewayClient
 import io.github.jpbaking.smsgateway.companion.api.GatewayConfig
 import io.github.jpbaking.smsgateway.companion.api.SendRequest
+import io.github.jpbaking.smsgateway.companion.api.Sim
 import io.github.jpbaking.smsgateway.companion.api.StreamSignal
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -190,5 +194,16 @@ class GatewayClientTest {
             assertFalse(e.accessRefused)
             assertEquals("The gateway answered 403", e.message)
         }
+    }
+
+    @Test
+    fun `waits for a slow answer without blocking the caller's thread`() = runBlocking {
+        gateway.enqueue(MockResponse().setBody("[]").setBodyDelay(1, TimeUnit.SECONDS))
+        val answer = async { GatewayClient(GatewayConfig(gateway.url("/").toString().trimEnd('/'), "k", null)).sims() }
+        val start = System.nanoTime()
+        // On Android, reading from the network on the main thread fails. Here it would hold up this one.
+        repeat(5) { delay(100) }
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 900)
+        assertEquals(emptyList<Sim>(), answer.await())
     }
 }

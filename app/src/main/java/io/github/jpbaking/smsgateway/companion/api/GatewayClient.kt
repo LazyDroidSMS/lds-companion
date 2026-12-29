@@ -9,12 +9,14 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.Call
 import okhttp3.Callback
@@ -136,9 +138,9 @@ class GatewayClient(val config: GatewayConfig) {
         awaitClose { source.cancel() }
     }.buffer(Channel.UNLIMITED)
 
-    private suspend fun call(req: Request): String {
-        val response = http.newCall(req).await()
-        return response.use {
+    /** Reads the body away from the main thread: unless it's short, most of it is still on its way when the headers are here. */
+    private suspend fun call(req: Request): String = withContext(Dispatchers.IO) {
+        http.newCall(req).await().use {
             if (!it.isSuccessful) throw errorFor(it)
             it.body?.string().orEmpty()
         }
@@ -196,7 +198,7 @@ class GatewayClient(val config: GatewayConfig) {
                 .sslSocketFactory(context.socketFactory, inspect)
                 .hostnameVerifier { _, _ -> true }
                 .build()
-            client.newCall(Request.Builder().url("$baseUrl/health").build()).await().close()
+            withContext(Dispatchers.IO) { client.newCall(Request.Builder().url("$baseUrl/health").build()).await().close() }
             return inspect.presented
                 ?: throw IOException("The gateway didn't present a certificate. Is the URL https://?")
         }
