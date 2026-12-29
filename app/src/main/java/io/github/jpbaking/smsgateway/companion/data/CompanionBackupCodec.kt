@@ -53,7 +53,8 @@ data class GatewayConfigSnapshot(
  * Exports and restores logical Companion backups.
  *
  * Plaintext secrets are written inside the unencrypted `.zip` on export and re-encrypted with
- * the local device's Android Keystore ([SecretBox]) on restore.
+ * the local device's Android Keystore ([SecretBox]) on restore. Admin logins are left out: with one, whoever finds the file
+ * could take over the phone.
  */
 object CompanionBackupCodec {
     private val json = Json {
@@ -102,11 +103,21 @@ object CompanionBackupCodec {
     suspend fun restore(app: CompanionApp, archive: ParsedBackupArchive) = withContext(Dispatchers.IO) {
         val snapshot = decode(archive.dataJson)
         val restored = phonesIn(snapshot)
-        app.sessions.update { Phones(restored.map { Phone(it.id, it.name, it.gateway.toConfig()) }, snapshot.inUse ?: restored.singleOrNull()?.id) }
+        app.sessions.update { now -> restoredPhones(restored, snapshot.inUse, now) }
         for (session in app.sessions.state.value.all) {
             restored.first { it.id == session.id }.let { session.readState.replaceAll(it.readBaseline, it.readUpTo) }
         }
     }
+
+    /** A phone that is still here keeps its admin login, as the backup has none. */
+    internal fun restoredPhones(restored: List<PhoneSnapshot>, inUse: String?, now: Phones) = Phones(
+        restored.map { phone ->
+            val gateway = phone.gateway.toConfig()
+            // The first phone always has the same ID. So with another address, it can be another one.
+            Phone(phone.id, phone.name, gateway, now.all.firstOrNull { it.id == phone.id && it.gateway.baseUrl == gateway.baseUrl }?.admin)
+        },
+        inUse ?: restored.singleOrNull()?.id,
+    )
 
     /** Also from a backup with only one phone. An ID becomes the name of a file, so it has to be one that this app could have made. */
     internal fun phonesIn(snapshot: CompanionBackupSnapshot): List<PhoneSnapshot> {

@@ -51,4 +51,13 @@ class GatewayUrlTest {
     fun `fingerprint format matches the gateway's`() {
         assertEquals("00:0F:A0", Tls.format(byteArrayOf(0, 15, -96)))
     }
+
+    @Test
+    fun `guesses the admin page on the local network only`() {
+        assertEquals("http://192.168.1.50:8088", GatewayUrl.guessAdmin("http://192.168.1.50:8080"))
+        assertEquals("https://192.168.1.50:8444", GatewayUrl.guessAdmin("https://192.168.1.50:8443"))
+        assertEquals("http://localhost:8088", GatewayUrl.guessAdmin("http://localhost:8080"))
+        assertNull(GatewayUrl.guessAdmin("https://sms.example.com"))
+        assertEquals("http://192.168.1.50:8088", GatewayUrl.normalize("192.168.1.50:8088/#connect"))
+    }
 }

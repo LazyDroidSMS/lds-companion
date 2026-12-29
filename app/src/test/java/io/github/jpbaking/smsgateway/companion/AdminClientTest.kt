@@ -1,0 +1,141 @@
+package io.github.jpbaking.smsgateway.companion
+
+import io.github.jpbaking.smsgateway.companion.api.AdminClient
+import io.github.jpbaking.smsgateway.companion.api.ApiException
+import io.github.jpbaking.smsgateway.companion.api.GatewayConfig
+import io.github.jpbaking.smsgateway.companion.api.NewWebhook
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+class AdminClientTest {
+    private val phone = MockWebServer()
+    private lateinit var client: AdminClient
+
+    @Before
+    fun start() {
+        phone.start()
+        client = AdminClient(GatewayConfig(phone.url("/").toString().trimEnd('/'), "sga-key", accessClientId = "id.access", accessClientSecret = "secret"))
+    }
+
+    @After
+    fun stop() = phone.shutdown()
+
+    private fun answer(body: String, code: Int = 200) = phone.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body))
+
+    @Test
+    fun `reads the status in the documentation, and a field from later`(): Unit = runBlocking {
+        answer(STATUS)
+        val status = client.status()
+        assertTrue(status.running)
+        assertFalse(status.moving)
+        assertEquals("http://192.168.1.50:8080", status.server.addresses.single().url)
+        assertEquals(100, status.phone.batteryPercent)
+        assertEquals(5, status.today.bySim.single().received)
+        assertNull(status.update.available)
+
+        val request = phone.takeRequest()
+        assertEquals("GET /api/v1/status HTTP/1.1", request.requestLine)
+        assertEquals("Bearer sga-key", request.getHeader("Authorization"))
+        assertEquals("id.access", request.getHeader("CF-Access-Client-Id"))
+        assertNull(request.getHeader("X-API-Key"))
+    }
+
+    @Test
+    fun `sends only the settings that change`(): Unit = runBlocking {
+        answer("""{"error":"Something else."}""", 400)
+        runCatching { client.change("retentionDays" to 14, "startOnBoot" to true, "tunnelHostname" to "sms.example.com") }
+        val request = phone.takeRequest()
+        assertEquals("PATCH /api/v1/settings HTTP/1.1", request.requestLine)
+        assertEquals("""{"retentionDays":14,"startOnBoot":true,"tunnelHostname":"sms.example.com"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `creates, changes and revokes API keys`(): Unit = runBlocking {
+        val key = """{"id":"1","name":"a \"b\"","prefix":"sgw_1234","scopes":["send"],"enabled":true,"needsReview":false,"createdAt":1,"lastUsedAt":null,"key":"sgw_12345678"}"""
+        answer(key, 201)
+        val made = client.createKey("a \"b\"", listOf("send"))
+        assertEquals("sgw_12345678", made.key)
+        assertFalse(made.toString().contains("sgw_"))
+        assertEquals("""{"name":"a \"b\"","scopes":["send"]}""", phone.takeRequest().body.readUtf8())
+
+        answer(key)
+        client.setScopes("1", listOf("send", "send:shortcode"))
+        assertEquals("""{"scopes":["send","send:shortcode"]}""", phone.takeRequest().body.readUtf8())
+
+        phone.enqueue(MockResponse().setResponseCode(204))
+        client.revokeKey("1")
+        assertEquals("DELETE /api/v1/keys/1 HTTP/1.1", phone.takeRequest().requestLine)
+    }
+
+    @Test
+    fun `adds webhooks`(): Unit = runBlocking {
+        answer("""{"id":"1","url":"https://example.com","events":["sms:received"],"headers":[],"insecure":false,"enabled":true,"createdAt":1,"createdVia":"admin","createdBy":"me","secret":"s"}""", 201)
+        assertEquals("s", client.addWebhook(NewWebhook("https://example.com", listOf("sms:received"), false)).secret)
+        assertEquals("""{"url":"https://example.com","events":["sms:received"],"insecure":false}""", phone.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `says what the phone says`(): Unit = runBlocking {
+        answer("""{"error":"The tunnel needs its token first."}""", 400)
+        try {
+            client.change("tunnel" to true)
+            fail()
+        } catch (e: ApiException) {
+            assertEquals("The tunnel needs its token first.", e.message)
+        }
+    }
+
+    @Test
+    fun `helps to find the address`(): Unit = runBlocking {
+        for (wrong in listOf(MockResponse().setResponseCode(404).setBody("Not here"), MockResponse().setBody("<html>Hello</html>"), MockResponse().setBody("{}"))) {
+            phone.enqueue(wrong)
+            try {
+                client.check()
+                fail()
+            } catch (e: IOException) {
+                assertTrue(e.message, e.message!!.startsWith("The admin page isn't at this address."))
+            }
+        }
+        answer("""{"error":"Missing or invalid API key"}""", 401)
+        try {
+            client.check()
+            fail()
+        } catch (e: ApiException) {
+            assertEquals(401, e.code)
+            assertTrue(e.message!!.contains("Connect \u2192 Admin page"))
+        }
+    }
+
+    private companion object {
+        /** From docs/admin-api.md of LazyDroidSMS. */
+        val STATUS = """
+            {
+              "time": 1798544543541, "version": "1.5.0", "somethingNew": {"a": 1},
+              "features": ["settings", "keys", "webhooks", "stats", "tunnel-log", "update", "backup"],
+              "connection": { "cloudflare": false, "access": false, "tailscale": false, "key": "my-laptop" },
+              "server": { "state": "running", "problem": null, "port": 8080, "httpsPort": null,
+                "addresses": [{ "from": "local", "url": "http://192.168.1.50:8080" }] },
+              "phone": { "model": "Pixel 6a", "android": "17", "batteryPercent": 100, "charging": true, "batteryCelsius": 25.0 },
+              "sims": [{ "subscriptionId": 1, "slot": 0, "displayName": "SIM 1", "carrierName": "Carrier", "number": null, "isDefaultSms": true }],
+              "tunnel": { "state": "off", "problem": null, "connections": 0 },
+              "today": { "received": 5, "sent": 2, "failed": 0, "onTheWay": 0, "bySim": [{ "slot": 0, "received": 5, "sent": 2 }] },
+              "usage": { "cpuPercent": 0.5, "memoryBytes": 95200000, "phoneMemoryBytes": 5900000000, "phoneFreeMemoryBytes": 2500000000,
+                "diskBytes": 51700000, "phoneDiskBytes": 118000000000, "phoneFreeDiskBytes": 60000000000 },
+              "apiKeys": 1, "webhooks": 1, "listeners": 0,
+              "backup": { "folder": true, "folderName": "Backups", "running": false, "lastAt": null, "lastFile": null, "problem": null },
+              "update": { "activity": "idle", "percent": null, "available": null, "notesUrl": null, "alone": true, "checkedAt": null, "problem": null },
+              "problems": []
+            }
+        """.trimIndent()
+    }
+}

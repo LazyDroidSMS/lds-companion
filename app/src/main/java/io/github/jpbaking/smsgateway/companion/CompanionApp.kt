@@ -13,6 +13,7 @@ import io.github.jpbaking.smsgateway.backup.ParsedBackupArchive
 import io.github.jpbaking.smsgateway.companion.contacts.Contacts
 import io.github.jpbaking.smsgateway.companion.data.CompanionBackupCodec
 import io.github.jpbaking.smsgateway.companion.data.PhoneStore
+import io.github.jpbaking.smsgateway.companion.manage.Remotes
 import io.github.jpbaking.smsgateway.companion.sync.Sessions
 import io.github.jpbaking.smsgateway.design.LookStore
 import io.github.jpbaking.smsgateway.updater.AppUpdater
@@ -29,6 +30,8 @@ class CompanionApp : Application(), BackupHost {
         private set
     lateinit var sessions: Sessions
         private set
+    internal lateinit var remotes: Remotes
+        private set
     lateinit var contacts: Contacts
         private set
     lateinit var updater: AppUpdater
@@ -41,6 +44,7 @@ class CompanionApp : Application(), BackupHost {
         look = LookStore(this)
         phoneStore = PhoneStore(this)
         sessions = Sessions(this, phoneStore)
+        remotes = Remotes(ProcessLifecycleOwner.get().lifecycleScope)
         contacts = Contacts(this)
         backupManager = BackupManager(context = this, host = this)
         updater = AppUpdater(

@@ -110,8 +110,8 @@ internal fun BackupScreen(app: CompanionApp, back: () -> Unit) {
         Section("Backups", Symbol.SAVE) {
             Muted(
                 "Saves the connections to your phones with their API keys and Cloudflare Access tokens, and read " +
-                    "states to an unencrypted .zip file in a folder you choose. A pre-update backup also " +
-                    "runs before in-app APK updates.",
+                    "states to an unencrypted .zip file in a folder you choose. Admin keys stay out of it. A " +
+                    "pre-update backup also runs before in-app APK updates.",
             )
             Text("Backup folder: ${if (hasFolder) config.folderDisplayName ?: "Selected" else "Not set"}")
 

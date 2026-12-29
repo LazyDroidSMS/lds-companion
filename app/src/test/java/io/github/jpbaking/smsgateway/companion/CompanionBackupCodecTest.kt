@@ -5,6 +5,9 @@ import io.github.jpbaking.smsgateway.companion.data.CompanionBackupCodec
 import io.github.jpbaking.smsgateway.companion.data.CompanionBackupSnapshot
 import io.github.jpbaking.smsgateway.companion.data.GatewayConfigSnapshot
 import io.github.jpbaking.smsgateway.companion.data.PhoneSnapshot
+import io.github.jpbaking.smsgateway.companion.api.GatewayConfig
+import io.github.jpbaking.smsgateway.companion.data.Phone
+import io.github.jpbaking.smsgateway.companion.data.Phones
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -45,5 +48,17 @@ class CompanionBackupCodecTest {
         for (phones in listOf(listOf(phone("../x")), listOf(phone("a"), phone("a")))) {
             assertThrows(BackupException::class.java) { CompanionBackupCodec.phonesIn(CompanionBackupSnapshot(phones = phones)) }
         }
+    }
+
+    @Test
+    fun keepsTheAdminLoginOfTheSamePhoneOnly() {
+        val login = GatewayConfig("http://192.168.1.50:8088", "sga-key")
+        fun saved(id: String, url: String) = Phone(id, null, GatewayConfig(url, "old"), login)
+        val now = Phones(listOf(saved("a", "https://a.example.com"), saved("first", "https://b.example.com")), "a")
+        val backup = listOf("a" to "https://a.example.com", "first" to "https://other.example.com", "new" to "https://c.example.com")
+            .map { (id, url) -> PhoneSnapshot(id, null, GatewayConfigSnapshot(url, "k")) }
+        val phones = CompanionBackupCodec.restoredPhones(backup, null, now)
+        assertEquals(listOf(login, null, null), phones.all.map { it.admin })
+        assertEquals(listOf("k", "k", "k"), phones.all.map { it.gateway.apiKey })
     }
 }
