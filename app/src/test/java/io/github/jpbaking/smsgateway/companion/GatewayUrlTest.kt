@@ -17,6 +17,9 @@ class GatewayUrlTest {
         assertEquals("http://192.168.1.50:8080", GatewayUrl.normalize("192.168.1.50:8080"))
         assertEquals("https://192.168.1.50:8443", GatewayUrl.normalize("https://192.168.1.50:8443"))
         assertEquals("http://10.0.0.2:8080", GatewayUrl.normalize("10.0.0.2:8080"))
+        // The usual ports for HTTPS, old and new.
+        for (port in listOf(8443, 8444, 9443, 9444)) assertEquals("https://192.168.1.50:$port", GatewayUrl.normalize("192.168.1.50:$port/"))
+        assertEquals("http://192.168.1.50:9000", GatewayUrl.normalize("192.168.1.50:9000"))
     }
 
     @Test
@@ -57,6 +60,9 @@ class GatewayUrlTest {
         assertEquals("http://192.168.1.50:8088", GatewayUrl.guessAdmin("http://192.168.1.50:8080"))
         assertEquals("https://192.168.1.50:8444", GatewayUrl.guessAdmin("https://192.168.1.50:8443"))
         assertEquals("http://localhost:8088", GatewayUrl.guessAdmin("http://localhost:8080"))
+        assertEquals("http://192.168.1.50:9001", GatewayUrl.guessAdmin("http://192.168.1.50:9000"))
+        assertEquals("https://192.168.1.50:9444", GatewayUrl.guessAdmin("https://192.168.1.50:9443"))
+        assertEquals("http://192.168.1.50:9001", GatewayUrl.guessAdmin("http://192.168.1.50:1234"))
         assertNull(GatewayUrl.guessAdmin("https://sms.example.com"))
         assertEquals("http://192.168.1.50:8088", GatewayUrl.normalize("192.168.1.50:8088/#connect"))
     }

@@ -95,6 +95,25 @@ class TlsPinningTest {
         assertTrue("$error", error.message.orEmpty().contains("didn't present a certificate"))
     }
 
+    @Test
+    fun `asks about a certificate that nobody trusts yet, and only then`() = runBlocking {
+        val cert = selfSigned(HOST)
+        val fingerprint = Tls.fingerprint(cert.certificate)
+        serve(cert)
+        gateway.enqueue(MockResponse().setBody("ok"))
+        gateway.enqueue(MockResponse().setBody("ok"))
+        val url = "https://127.0.0.1:${gateway.port}"
+        assertEquals(fingerprint, GatewayClient.strangeCertificate(url, null)?.let(Tls::fingerprint))
+        assertEquals(fingerprint, GatewayClient.strangeCertificate(url, "00")?.let(Tls::fingerprint))
+        assertEquals(null, GatewayClient.strangeCertificate(url, fingerprint))
+        // Without HTTPS there is none, and nothing to connect for.
+        assertEquals(null, GatewayClient.strangeCertificate("http://127.0.0.1:1", null))
+        repeat(gateway.requestCount) {
+            val request = gateway.takeRequest()
+            assertEquals(null, request.getHeader("X-API-Key") ?: request.getHeader("Authorization"))
+        }
+    }
+
     private fun readCertificate(url: String): X509Certificate = runBlocking { GatewayClient.fetchCertificate(url) }
 
     private fun selfSigned(name: String): HeldCertificate =

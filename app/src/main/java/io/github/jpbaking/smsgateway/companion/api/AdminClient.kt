@@ -93,6 +93,6 @@ class AdminClient(val config: GatewayConfig) {
 
     private companion object {
         const val DELETE_MESSAGES = "delete-messages"
-        const val NOT_THERE = "The admin page isn't at this address. It has its own port, usually 8088, and has to be on in the gateway app under Connect."
+        const val NOT_THERE = "The admin page isn't at this address. It has its own port, usually 9001 (8088 if the app is from before version 1.8.0), and has to be on in the gateway app under Connect."
     }
 }

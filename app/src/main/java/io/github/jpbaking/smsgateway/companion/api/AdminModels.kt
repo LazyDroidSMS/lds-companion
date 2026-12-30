@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 data class AdminStatus(
     val time: Long,
     val version: String,
-    /** What this version can do, see [AdminClient.deleteMessage]. */
+    /** What this version can do, see [AdminClient.deleteMessage] and [knowsRoutes]. */
     val features: List<String> = emptyList(),
     val connection: AdminConnection = AdminConnection(),
     val server: ServerStatus,
@@ -26,6 +26,9 @@ data class AdminStatus(
     val problems: List<Problem> = emptyList(),
 ) {
     val running: Boolean get() = server.state == "running"
+
+    /** Since LazyDroidSMS 1.8.0, the phone finds its hostnames itself, and always lets Tailscale in. Before, there were settings for that. */
+    val knowsRoutes: Boolean get() = "tunnel-routes" in features
 
     /** Something goes on there that is over soon. */
     val moving: Boolean get() = update.activity != "idle" || backup.running || tunnel.state == "connecting"
@@ -72,6 +75,9 @@ data class TunnelStatus(
     val state: String,
     val problem: String? = null,
     val connections: Int = 0,
+    /** The public hostnames of the API and of the admin page. */
+    val apiHostname: String? = null,
+    val adminHostname: String? = null,
 )
 
 /** Texts since midnight on the phone. */
@@ -128,7 +134,8 @@ data class AdminSettings(
     val startOnBoot: Boolean,
     val port: Int,
     val listenMode: String,
-    val allowTailscale: Boolean,
+    /** Only a setting before [AdminStatus.knowsRoutes], like [tunnelHostname]. */
+    val allowTailscale: Boolean = true,
     val httpsEnabled: Boolean,
     val httpsPort: Int,
     val eventStream: Boolean,
@@ -138,7 +145,7 @@ data class AdminSettings(
     val retentionDays: Int,
     val tunnel: Boolean,
     val hasTunnelToken: Boolean,
-    val tunnelHostname: String,
+    val tunnelHostname: String = "",
     val autoUpdate: Boolean,
     val updateFrequency: String,
     val updateWifiOnly: Boolean,
