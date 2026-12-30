@@ -37,6 +37,20 @@ class AdminClient(val config: GatewayConfig) {
     suspend fun switchWebhook(id: String, on: Boolean): Webhook = read(send("PATCH", "webhooks/$id", fields("enabled" to on)))
     suspend fun deleteWebhook(id: String) { send("DELETE", "webhooks/$id") }
 
+    /** Asks what the phone can do first, because an older version would only say that there is no such address. */
+    suspend fun deleteMessage(id: String) {
+        val status = status()
+        if (DELETE_MESSAGES !in status.features) {
+            throw ApiException(404, "Deleting texts from here needs LazyDroidSMS 1.7.0 or newer on the phone. It has ${status.version}.")
+        }
+        try {
+            send("DELETE", "messages/$id")
+        } catch (e: ApiException) {
+            // Somebody else was faster.
+            if (e.code != 404) throw e
+        }
+    }
+
     /** The first question to a new address, whose answers help to find out what is wrong with it. */
     suspend fun check(): AdminStatus = try {
         status()
@@ -78,6 +92,7 @@ class AdminClient(val config: GatewayConfig) {
     )
 
     private companion object {
+        const val DELETE_MESSAGES = "delete-messages"
         const val NOT_THERE = "The admin page isn't at this address. It has its own port, usually 8088, and has to be on in the gateway app under Connect."
     }
 }

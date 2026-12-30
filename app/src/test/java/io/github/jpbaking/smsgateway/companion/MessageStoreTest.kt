@@ -35,4 +35,42 @@ class MessageStoreTest {
         store.merge(listOf(msg("sent", 2)))
         assertFalse(store.merge(listOf(msg("sent", 2))))
     }
+
+    private fun text(id: String, at: Long) = msg("sent", at).copy(id = id, createdAt = at)
+
+    private fun MessageStore.held() = snapshot().map { it.id }.toSet()
+
+    @Test
+    fun `a reload drops what was deleted on the gateway`() {
+        val store = MessageStore()
+        store.merge(listOf(text("a", 1), text("b", 2), text("c", 3), text("d", 4)))
+        // Only the newest two were asked for, so nothing is known about a. b is as old as the oldest answer.
+        store.merge(listOf(text("b2", 2)))
+        assertEquals(1, store.reload(listOf(text("d", 4), text("b", 2)), everything = false, store.ids()))
+        assertEquals(setOf("a", "b", "b2", "d"), store.held())
+        assertEquals(3, store.reload(listOf(text("d", 4)), everything = true, store.ids()))
+        assertEquals(setOf("d"), store.held())
+        assertEquals(1, store.reload(emptyList(), everything = true, store.ids()))
+    }
+
+    @Test
+    fun `a reload keeps what came in since it was asked for`() {
+        val store = MessageStore()
+        store.merge(listOf(text("a", 1)))
+        val before = store.ids()
+        store.merge(listOf(text("b", 2)))
+        assertEquals(0, store.reload(listOf(text("a", 1)), everything = true, before))
+        assertEquals(setOf("a", "b"), store.held())
+    }
+
+    @Test
+    fun `a slow reload doesn't bring back what was deleted here`() {
+        val store = MessageStore()
+        store.merge(listOf(text("a", 1), text("b", 2)))
+        assertTrue(store.remove("a"))
+        assertFalse(store.remove("a"))
+        store.merge(listOf(text("a", 1)))
+        store.reload(listOf(text("a", 1), text("b", 2)), everything = true, store.ids())
+        assertEquals(setOf("b"), store.held())
+    }
 }

@@ -63,6 +63,10 @@ class GatewaySync(private val config: StateFlow<GatewayConfig>, private val onFi
     private var loadedFrom: GatewayConfig? = null
     private var loadedCount = 0
 
+    /** The gateway said to start over, so something may be gone from the older pages too. */
+    @Volatile
+    private var startOver = false
+
     @Volatile
     private var client: GatewayClient? = null
 
@@ -82,6 +86,7 @@ class GatewaySync(private val config: StateFlow<GatewayConfig>, private val onFi
         store.clear()
         lastEventId = null
         loadedCount = 0
+        startOver = false
         _messages.value = emptyList()
         _sims.value = emptyList()
         _loaded.value = false
@@ -129,9 +134,10 @@ class GatewaySync(private val config: StateFlow<GatewayConfig>, private val onFi
 
     private suspend fun handle(c: GatewayClient, cfg: GatewayConfig, event: StreamSignal.Event) {
         if (event.type == "resync") {
-            // The stream couldn't fill the gap. Start over from the message list, and from new
-            // events only.
+            // The stream couldn't fill the gap, or messages were deleted. Start over from the
+            // message list, and from new events only.
             lastEventId = null
+            startOver = true
             reload(c, cfg)
             return
         }
@@ -163,14 +169,29 @@ class GatewaySync(private val config: StateFlow<GatewayConfig>, private val onFi
 
     private suspend fun reload(c: GatewayClient, cfg: GatewayConfig) = loadLock.withLock {
         refreshSims(c)
-        val page = c.messages(PAGE, 0)
-        store.merge(page.items)
-        loadedCount = maxOf(loadedCount, page.items.size)
-        if (!_loaded.value) _hasMore.value = page.items.size >= PAGE
+        val before = store.ids()
+        val all = startOver
+        startOver = false
+        val items = ArrayList<Message>()
+        var full: Boolean
+        try {
+            do {
+                val page = c.messages(PAGE, items.size)
+                items += page.items
+                full = page.items.size >= PAGE
+            } while (all && full && items.size < loadedCount)
+        } catch (e: Exception) {
+            if (all) startOver = true
+            throw e
+        }
+        val dropped = store.reload(items, everything = !full, before)
+        // Not too high, or the next older page would leave some out. Loading some again does no harm.
+        loadedCount = if (all) items.size else maxOf(loadedCount - dropped, items.size)
+        if (all || !full || !_loaded.value) _hasMore.value = full
         loadedFrom = cfg
         _loaded.value = true
         publish()
-        onFirstLoad(page.items.filter { it.incoming }.maxOfOrNull { it.createdAt } ?: System.currentTimeMillis())
+        onFirstLoad(items.filter { it.incoming }.maxOfOrNull { it.createdAt } ?: System.currentTimeMillis())
     }
 
     private suspend fun refreshSims(c: GatewayClient) {
@@ -196,6 +217,13 @@ class GatewaySync(private val config: StateFlow<GatewayConfig>, private val onFi
         loadedCount += page.items.size
         _hasMore.value = page.items.size >= PAGE
         if (store.merge(page.items)) publish()
+    }
+
+    /** Takes a message off the list that was just deleted on the gateway. */
+    suspend fun remove(id: String) {
+        if (!store.remove(id)) return
+        publish()
+        loadLock.withLock { loadedCount = maxOf(loadedCount - 1, 0) }
     }
 
     /** Sends through the gateway. The queued message shows up right away; its status follows. */

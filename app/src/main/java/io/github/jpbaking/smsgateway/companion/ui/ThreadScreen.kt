@@ -50,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -59,6 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jpbaking.smsgateway.companion.CompanionApp
 import io.github.jpbaking.smsgateway.companion.api.Message
 import io.github.jpbaking.smsgateway.companion.api.Sim
+import io.github.jpbaking.smsgateway.companion.manage.Dialogs
+import io.github.jpbaking.smsgateway.companion.manage.Remote
 import io.github.jpbaking.smsgateway.companion.sync.Conversations
 import io.github.jpbaking.smsgateway.companion.sync.Session
 import io.github.jpbaking.smsgateway.design.Bubble
@@ -87,6 +90,22 @@ fun ThreadScreen(app: CompanionApp, session: Session, several: Boolean, key: Str
     val replyTo = messages.firstOrNull()?.phoneNumber ?: address
     LaunchedEffect(replyTo, generation) { app.contacts.resolve(listOf(replyTo)) }
     val contact = known[replyTo]
+    // Only with an admin key can the app delete texts.
+    val remote = phone.admin?.let { app.remotes.of(session, it) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+
+    fun askToDelete(m: Message, remote: Remote) = remote.ask(
+        "Delete this text from ${phone.title}?",
+        "It's deleted from the gateway for good. The phone's own messages, backups, and apps and webhooks that already got it keep their copy.",
+        "Delete",
+        danger = true,
+    ) {
+        deleting = m.id
+        remote.change {
+            deleteMessage(m.id)
+            session.sync.remove(m.id)
+        }
+    }
 
     // Seen while open, so it no longer counts as unread.
     val newestIn = messages.firstOrNull { it.incoming }?.createdAt
@@ -118,6 +137,8 @@ fun ThreadScreen(app: CompanionApp, session: Session, several: Boolean, key: Str
             sending = false
         }
     }
+
+    remote?.let { Dialogs(it) }
 
     Scaffold(
         topBar = {
@@ -162,6 +183,10 @@ fun ThreadScreen(app: CompanionApp, session: Session, several: Boolean, key: Str
                             showSim = sims.size > 1,
                             sims = sims,
                             onRetry = { send(m.body, Conversations.match(m, sims) ?: sim, clearDraft = false) },
+                            // Its status still changes while it's being sent.
+                            onDelete = remote?.takeIf { m.status != "queued" && m.status != "sending" }?.let { { askToDelete(m, it) } },
+                            busy = remote?.busy == true,
+                            going = remote?.busy == true && deleting == m.id,
                         )
                     }
                 }
@@ -208,8 +233,20 @@ private fun DaySeparator(millis: Long) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: Message, showSim: Boolean, sims: List<Sim>, onRetry: () -> Unit) {
+private fun Bubble(
+    m: Message,
+    showSim: Boolean,
+    sims: List<Sim>,
+    onRetry: () -> Unit,
+    /** Null if it can't be deleted from here. */
+    onDelete: (() -> Unit)?,
+    /** Something else is being changed on the phone, so this can't be deleted yet. */
+    busy: Boolean,
+    /** It's being deleted. */
+    going: Boolean,
+) {
     val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
     val failed = m.status == "failed"
     val bubbleColor = when {
         m.incoming -> MaterialTheme.colorScheme.surfaceContainerHighest
@@ -222,20 +259,37 @@ private fun Bubble(m: Message, showSim: Boolean, sims: List<Sim>, onRetry: () ->
         RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomEnd = 18.dp, bottomStart = 18.dp)
     }
     Column(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().alpha(if (going) 0.4f else 1f),
         horizontalAlignment = if (m.incoming) Alignment.Start else Alignment.End,
     ) {
-        Surface(
-            color = bubbleColor,
-            shape = shape,
-            modifier = Modifier
-                .widthIn(max = 300.dp)
-                .combinedClickable(
-                    onClick = { if (failed) onRetry() },
-                    onLongClick = { copy(context, m.body) },
-                ),
-        ) {
-            Text(m.body, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), style = MaterialTheme.typography.bodyLarge)
+        Box {
+            Surface(
+                color = bubbleColor,
+                shape = shape,
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .combinedClickable(
+                        onClick = { if (failed) onRetry() },
+                        onLongClickLabel = if (onDelete == null) "Copy" else "Copy or delete",
+                        // With nothing to choose from, there's no need to ask.
+                        onLongClick = { if (onDelete == null) copy(context, m.body) else menu = true },
+                    ),
+            ) {
+                Text(m.body, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Copy") },
+                    leadingIcon = { SymbolIcon(Symbol.COPY, Modifier.symbolSize(20.dp)) },
+                    onClick = { menu = false; copy(context, m.body) },
+                )
+                if (onDelete != null) DropdownMenuItem(
+                    text = { Text("Delete") },
+                    leadingIcon = { SymbolIcon(Symbol.DELETE, Modifier.symbolSize(20.dp)) },
+                    enabled = !busy,
+                    onClick = { menu = false; onDelete() },
+                )
+            }
         }
         val parts = buildList {
             add(formatTime(context, m.createdAt))

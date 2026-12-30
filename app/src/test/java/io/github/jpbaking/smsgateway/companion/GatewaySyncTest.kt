@@ -30,6 +30,18 @@ class GatewaySyncTest {
         """{"id":"$id","direction":"$direction","phoneNumber":"+15551234567","body":"hi","subscriptionId":1,"simSlot":0,""" +
             """"status":"$status","parts":1,"partsSent":0,"partsDelivered":0,"error":null,"createdAt":1,"updatedAt":$updatedAt}"""
 
+    private val stored = CopyOnWriteArrayList(listOf("m1"))
+
+    /** The page that [request] asks for. The newest message is the first in [stored]. */
+    private fun page(request: RecordedRequest): String {
+        val offset = request.requestUrl!!.queryParameter("offset")!!.toInt()
+        val all = stored.toList()
+        val items = all.withIndex().drop(offset).take(GatewaySync.PAGE).joinToString(",") { (i, id) ->
+            message(id, "sending", 2).replace("\"createdAt\":1,", "\"createdAt\":${all.size - i},")
+        }
+        return """{"items":[$items],"limit":500,"offset":$offset}"""
+    }
+
     private var eventsResponse: () -> MockResponse = { MockResponse().setResponseCode(404) }
 
     @Before
@@ -43,9 +55,7 @@ class GatewaySyncTest {
                     path == "/api/v1/sims" -> MockResponse().setBody(
                         """[{"subscriptionId":1,"slot":0,"displayName":"Work","carrierName":"Globe","number":null,"isDefaultSms":true}]""",
                     )
-                    path.startsWith("/api/v1/messages") -> MockResponse().setBody(
-                        """{"items":[${message("m1", "sending", 2)}],"limit":500,"offset":0}""",
-                    )
+                    path.startsWith("/api/v1/messages") -> MockResponse().setBody(page(request))
                     path == "/api/v1/events" -> eventsResponse()
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -95,6 +105,35 @@ class GatewaySyncTest {
         job.cancelAndJoin()
         val second = requests.filter { it.path == "/api/v1/events" }[1]
         assertEquals("41", second.getHeader("Last-Event-ID"))
+    }
+
+    @Test
+    fun `drops what was deleted on the gateway, from older pages too`() = runBlocking {
+        stored.clear()
+        stored += (1..1200).map { "m$it" }
+        val stream = java.util.concurrent.LinkedBlockingQueue<MockResponse>()
+        fun answer(body: String) = MockResponse().setHeader("Content-Type", "text/event-stream").setBody(body)
+        stream += answer("retry: 5000\n\nid: 7\nevent: sms:sent\ndata: {}\n\n")
+        eventsResponse = { stream.poll() ?: answer(": ping\n\n") }
+        val sync = sync()
+        val job = launch(Dispatchers.Default) { sync.runWhileVisible() }
+        withTimeout(5_000) { sync.messages.first { it.size == 500 } }
+        sync.loadOlder()
+        assertEquals(1000, sync.messages.value.size)
+
+        // One of them is gone from the second page, and the app learns it when it comes back.
+        stored.remove("m700")
+        stream += answer("id: 8\nevent: resync\ndata: {\"lastEventId\":7}\n\n")
+        withTimeout(10_000) { sync.messages.first { list -> list.none { it.id == "m700" } } }
+        assertEquals((1..1001).map { "m$it" } - "m700", sync.messages.value.sortedByDescending { it.createdAt }.map { it.id })
+
+        // Nothing is left out after that.
+        sync.remove("m1")
+        stored.remove("m1")
+        sync.loadOlder()
+        assertEquals(1198, sync.messages.value.size)
+        assertTrue(!sync.hasMore.value)
+        job.cancelAndJoin()
     }
 
     @Test
