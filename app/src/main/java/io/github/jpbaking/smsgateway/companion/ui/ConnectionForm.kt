@@ -30,12 +30,12 @@ import io.github.jpbaking.smsgateway.companion.api.GatewayClient
 import io.github.jpbaking.smsgateway.companion.api.GatewayConfig
 import io.github.jpbaking.smsgateway.companion.api.GatewayUrl
 import io.github.jpbaking.smsgateway.companion.api.Tls
-import io.github.jpbaking.smsgateway.companion.api.isCertificateProblem
 import io.github.jpbaking.smsgateway.design.Muted
 import io.github.jpbaking.smsgateway.design.Panel
 import io.github.jpbaking.smsgateway.design.Section
 import io.github.jpbaking.smsgateway.design.Symbol
 import io.github.jpbaking.smsgateway.design.Wrong
+import java.io.IOException
 import kotlinx.coroutines.launch
 
 private data class CertOffer(val fingerprint: String, val subject: String, val expires: String)
@@ -62,7 +62,7 @@ internal enum class ConnectionKind(
         address = "Gateway URL",
         addressExample = "https://sms.example.com",
         addressDetail = "Shown on the gateway's Status page, or your Cloudflare Tunnel address.",
-        addressMissing = "Enter the gateway's URL, e.g. https://sms.example.com or http://192.168.1.50:8080",
+        addressMissing = "Enter the gateway's URL, e.g. https://sms.example.com or http://192.168.1.50:9000",
         unencrypted = "This address isn't encrypted (http://). Anyone on the same network can read the API key and your messages. Turn on " +
             "HTTPS in the gateway app (Connect \u2192 Server) and use the https:// address, or only use this on a network you trust.",
         key = "API key",
@@ -75,9 +75,9 @@ internal enum class ConnectionKind(
     ),
     MANAGE(
         address = "Address of the admin page",
-        addressExample = "http://192.168.1.50:8088",
+        addressExample = "http://192.168.1.50:9001",
         addressDetail = "Shown in the gateway app under Connect \u2192 Admin page, where you also switch it on.",
-        addressMissing = "Enter the address of the admin page, e.g. http://192.168.1.50:8088",
+        addressMissing = "Enter the address of the admin page, e.g. http://192.168.1.50:9001",
         unencrypted = "This address isn't encrypted (http://). Anyone on the same network can read the admin key, and take over the gateway " +
             "with it. Turn on HTTPS in the gateway app (Connect \u2192 Admin page), or only use this on a network you trust.",
         key = "Admin key",
@@ -132,12 +132,6 @@ internal fun ConnectionForm(
             error = kind.otherKeyProblem
             return null
         }
-        val p = pin.takeIf { it.isNotBlank() }?.let {
-            Tls.normalizeFingerprint(it) ?: run {
-                error = "The fingerprint should be 64 hex digits (SHA-256), as the gateway shows it."
-                return null
-            }
-        }
         val accessId = sendable(accessClientId).ifEmpty { null }
         val accessSecret = sendable(accessClientSecret).ifEmpty { null }
         if ((accessId == null) != (accessSecret == null)) {
@@ -145,7 +139,7 @@ internal fun ConnectionForm(
             accessExpanded = true
             return null
         }
-        val config = GatewayConfig(base, sendable(key), p, accessId, accessSecret)
+        val config = GatewayConfig(base, sendable(key), pin.ifEmpty { null }, accessId, accessSecret)
         problem(config)?.let {
             error = it
             return null
@@ -159,29 +153,33 @@ internal fun ConnectionForm(
 
     fun testAndSave() {
         error = null
-        val config = build() ?: return
-        url = config.baseUrl
         canSaveAnyway = false
+        val base = GatewayUrl.normalize(url)
+        if (base == null) {
+            error = kind.addressMissing
+            return
+        }
+        url = base
         scope.launch {
             busy = true
             try {
+                // First of all, so that a key only ever goes to a phone that the user has recognized. Like lds does it.
+                val strange = GatewayClient.strangeCertificate(base, pin.ifEmpty { null })
+                if (strange != null) {
+                    offer = CertOffer(
+                        Tls.fingerprint(strange),
+                        strange.subjectX500Principal.name,
+                        java.text.DateFormat.getDateInstance().format(strange.notAfter),
+                    )
+                    return@launch
+                }
+                val config = build() ?: return@launch
                 kind.check(config)
                 saveNow(config)
-            } catch (e: Exception) {
-                if (e.isCertificateProblem() && config.baseUrl.startsWith("https://")) {
-                    runCatching { GatewayClient.fetchCertificate(config.baseUrl) }
-                        .onSuccess { cert ->
-                            offer = CertOffer(
-                                Tls.fingerprint(cert),
-                                cert.subjectX500Principal.name,
-                                java.text.DateFormat.getDateInstance().format(cert.notAfter),
-                            )
-                        }
-                        .onFailure { error = "The certificate isn't trusted, and couldn't be read: ${it.message}" }
-                } else {
-                    error = e.message ?: e.javaClass.simpleName
-                    canSaveAnyway = true
-                }
+            } catch (e: IOException) {
+                error = e.message ?: e.javaClass.simpleName
+                // Without a key, there is nothing to save.
+                canSaveAnyway = sendable(key).isNotEmpty()
             } finally {
                 busy = false
             }
@@ -230,21 +228,11 @@ internal fun ConnectionForm(
         }
     }
 
-    Section("Self-signed certificate", Symbol.PAGE) {
-        Muted(
-            "Only for a gateway serving HTTPS with its own self-signed certificate. Paste the SHA-256 fingerprint from the gateway's " +
-                "${kind.certificate}, or leave it empty: if the certificate isn't trusted, Save shows its fingerprint to compare and trust.",
-        )
-        OutlinedTextField(
-            value = pin,
-            onValueChange = { pin = it },
-            label = { Text("Trusted fingerprint (SHA-256)") },
-            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (pin.isNotBlank()) {
-            TextButton(onClick = { pin = "" }) { Text("Stop trusting it") }
-        }
+    // Asked about when connecting. So there is nothing to fill in here.
+    if (pin.isNotEmpty()) Section("Certificate", Symbol.PAGE) {
+        Muted("You trust the certificate that this phone has made itself, with this fingerprint:")
+        Text(pin, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { pin = "" }) { Text("Stop trusting it") }
     }
 
     Panel {
@@ -265,7 +253,8 @@ internal fun ConnectionForm(
             title = { Text("Trust this certificate?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("The gateway's certificate isn't signed by a known authority. Trust it only if this fingerprint matches the one in the gateway app (${kind.certificate}).")
+                    if (pin.isNotEmpty()) Text("This isn't the certificate from last time. That's fine if somebody made a new one on the phone.")
+                    Text("The phone has a certificate of its own. Trust it only if this fingerprint is the same as in the gateway app, under ${kind.certificate}.")
                     Text(o.fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     Text("${o.subject}\nValid until ${o.expires}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

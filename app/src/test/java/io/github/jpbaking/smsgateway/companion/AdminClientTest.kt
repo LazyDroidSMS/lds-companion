@@ -51,6 +51,20 @@ class AdminClientTest {
     }
 
     @Test
+    fun `knows whether the phone finds its hostnames itself`(): Unit = runBlocking {
+        answer(STATUS)
+        assertFalse(client.status().knowsRoutes)
+        answer(
+            STATUS.replace("\"backup\"],", "\"backup\", \"tunnel-routes\"],")
+                .replace("\"connections\": 0", "\"connections\": 4, \"apiHostname\": \"sms.example.com\", \"adminHostname\": null"),
+        )
+        val status = client.status()
+        assertTrue(status.knowsRoutes)
+        assertEquals("sms.example.com", status.tunnel.apiHostname)
+        assertNull(status.tunnel.adminHostname)
+    }
+
+    @Test
     fun `sends only the settings that change`(): Unit = runBlocking {
         answer("""{"error":"Something else."}""", 400)
         runCatching { client.change("retentionDays" to 14, "startOnBoot" to true, "tunnelHostname" to "sms.example.com") }

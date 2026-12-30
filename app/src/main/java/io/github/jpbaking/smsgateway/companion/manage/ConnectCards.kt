@@ -88,7 +88,7 @@ private fun ServerCard(remote: Remote, status: AdminStatus, settings: AdminSetti
             }
         }
     }
-    if (settings.listenMode == ListenMode.LOCAL.wire) {
+    if (settings.listenMode == ListenMode.LOCAL.wire && !status.knowsRoutes) {
         SettingSwitch(
             remote, Symbol.NETWORK, "Also allow Tailscale addresses", "allowTailscale", settings.allowTailscale,
             "100.64.0.0/10. Leave it off without Tailscale: mobile carriers use the same range. It goes for the admin page too.",
@@ -141,7 +141,13 @@ private fun TunnelCard(remote: Remote, status: AdminStatus, settings: AdminSetti
             TextButton(onClick = { remote.form = TokenForm() }) { Text(if (settings.hasTunnelToken) "Change" else "Enter") }
         }
     }
-    SettingField(
+    if (status.knowsRoutes) {
+        tunnel.apiHostname?.let { SymbolRow(Symbol.WEBSITE, "https://$it", "The API") }
+        tunnel.adminHostname?.let { SymbolRow(Symbol.WEBSITE, "https://$it", "The admin page") }
+        if (tunnel.state == "connected" && tunnel.apiHostname == null) {
+            Muted("No hostname leads to the API yet. At Cloudflare, add a published application to this tunnel, with the service URL http://localhost:${settings.port}.")
+        }
+    } else SettingField(
         remote, "Public hostname", settings.tunnelHostname, "The one you gave it at Cloudflare. Only used to show the address.", placeholder = "sms.example.com",
     ) { host -> remote.change { change("tunnelHostname" to host) } }
     Log(remote)

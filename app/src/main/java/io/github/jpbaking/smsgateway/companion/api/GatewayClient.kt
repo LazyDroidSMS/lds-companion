@@ -94,6 +94,24 @@ class GatewayClient(val config: GatewayConfig) {
 
     companion object {
         /**
+         * The certificate at [baseUrl], if neither Android nor the user trusts it yet. Asked before anything else, and without the key.
+         * [pinned] is the fingerprint that the user has trusted before.
+         */
+        suspend fun strangeCertificate(baseUrl: String, pinned: String?): X509Certificate? {
+            if (!baseUrl.startsWith("https://")) return null
+            try {
+                withContext(Dispatchers.IO) {
+                    val client = Tls.apply(OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).followRedirects(false), pinned).build()
+                    client.newCall(Request.Builder().url("$baseUrl/health").build()).await().close()
+                }
+                return null
+            } catch (e: IOException) {
+                if (!e.isCertificateProblem()) throw e
+            }
+            return fetchCertificate(baseUrl)
+        }
+
+        /**
          * Connects to [baseUrl] without checking its certificate, only to read the certificate,
          * so the user can compare its fingerprint with the gateway's and choose to trust it.
          */
