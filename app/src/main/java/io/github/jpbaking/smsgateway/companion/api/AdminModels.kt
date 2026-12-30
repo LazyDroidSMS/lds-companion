@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 data class AdminStatus(
     val time: Long,
     val version: String,
+    /** What this version can do, see [AdminClient.deleteMessage]. */
+    val features: List<String> = emptyList(),
     val connection: AdminConnection = AdminConnection(),
     val server: ServerStatus,
     val phone: PhoneStatus,

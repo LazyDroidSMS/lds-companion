@@ -96,6 +96,40 @@ class AdminClientTest {
     }
 
     @Test
+    fun `deletes texts, if the phone can`(): Unit = runBlocking {
+        answer(STATUS)
+        try {
+            client.deleteMessage("m1")
+            fail()
+        } catch (e: ApiException) {
+            assertEquals("Deleting texts from here needs LazyDroidSMS 1.7.0 or newer on the phone. It has 1.5.0.", e.message)
+        }
+        phone.takeRequest()
+        assertEquals(1, phone.requestCount)
+
+        val newer = STATUS.replace("\"backup\"],", "\"backup\", \"delete-messages\"],")
+        answer(newer)
+        phone.enqueue(MockResponse().setResponseCode(204))
+        client.deleteMessage("m1")
+        phone.takeRequest()
+        assertEquals("DELETE /api/v1/messages/m1 HTTP/1.1", phone.takeRequest().requestLine)
+
+        // Already gone.
+        answer(newer)
+        answer("""{"error":"No such message"}""", 404)
+        client.deleteMessage("m1")
+
+        answer(newer)
+        answer("""{"error":"It's still being sent."}""", 409)
+        try {
+            client.deleteMessage("m1")
+            fail()
+        } catch (e: ApiException) {
+            assertEquals("It's still being sent.", e.message)
+        }
+    }
+
+    @Test
     fun `helps to find the address`(): Unit = runBlocking {
         for (wrong in listOf(MockResponse().setResponseCode(404).setBody("Not here"), MockResponse().setBody("<html>Hello</html>"), MockResponse().setBody("{}"))) {
             phone.enqueue(wrong)
