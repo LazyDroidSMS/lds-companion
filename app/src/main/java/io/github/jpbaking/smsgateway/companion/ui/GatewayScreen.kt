@@ -48,7 +48,7 @@ fun GatewayScreen(app: CompanionApp, current: Phone?, back: () -> Unit, saved: (
             start = current?.gateway,
             problem = { app.sessions.phones.problem(phone(it)) },
             save = { gateway -> runCatching { app.sessions.update { it.with(phone(gateway)) } }.onSuccess { saved() }.isSuccess },
-            footnote = "For live updates, turn on Connect \u2192 Event stream in the gateway app. Without it, this app " +
+            footnote = "Live updates need Connect \u2192 Event stream switched on in the gateway app. Without it, this app " +
                 "refreshes every 15 seconds while it's open. Nothing is fetched while the app is closed. " +
                 "It never reads or sends this phone's own SMS.",
             more = {
