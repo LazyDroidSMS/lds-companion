@@ -228,13 +228,6 @@ internal fun ConnectionForm(
         }
     }
 
-    // Asked about when connecting. So there is nothing to fill in here.
-    if (pin.isNotEmpty()) Section("Certificate", Symbol.PAGE) {
-        Muted("You trust the certificate that this phone has made itself, with this fingerprint:")
-        Text(pin, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { pin = "" }) { Text("Stop trusting it") }
-    }
-
     Panel {
         error?.let { Wrong(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -245,6 +238,13 @@ internal fun ConnectionForm(
             buttons(!busy)
         }
         Muted(footnote)
+    }
+
+    // Asked about when connecting. So there is nothing to fill in here. Last, or it would push the message and the button out of sight.
+    if (pin.isNotEmpty()) Section("Certificate", Symbol.PAGE) {
+        Muted("You trust the certificate that this phone has made itself, with this fingerprint:")
+        Text(pin, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { pin = "" }) { Text("Stop trusting it") }
     }
 
     offer?.let { o ->
