@@ -36,9 +36,11 @@ import io.github.jpbaking.smsgateway.design.Section
 import io.github.jpbaking.smsgateway.design.Symbol
 import io.github.jpbaking.smsgateway.design.Wrong
 import java.io.IOException
+import java.io.Serializable
 import kotlinx.coroutines.launch
 
-private data class CertOffer(val fingerprint: String, val subject: String, val expires: String)
+/** Serializable, so that the question stays when the phone is turned, or changes between light and dark. Nothing in it is secret. */
+private data class CertOffer(val fingerprint: String, val subject: String, val expires: String) : Serializable
 
 /** What differs between the two connections that a phone can have. */
 internal enum class ConnectionKind(
@@ -115,7 +117,7 @@ internal fun ConnectionForm(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var canSaveAnyway by remember { mutableStateOf(false) }
-    var offer by remember { mutableStateOf<CertOffer?>(null) }
+    var offer by rememberSaveable { mutableStateOf<CertOffer?>(null) }
     val scope = rememberCoroutineScope()
 
     fun build(): GatewayConfig? {
