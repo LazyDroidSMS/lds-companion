@@ -134,9 +134,9 @@ private val LightPalette = Palette(
     good = Color(0xFF15803D), warn = Color(0xFFA16207),
 )
 
-/** LDS Companion, the companion app, has a header in the cyan of the icon, so that nobody mixes the two apps up. */
-private val CompanionDarkPalette = DarkPalette.copy(head = Color(0xFF0B4F57), onHeadMuted = Color(0xFFB5E8EE), bubble = Color(0xFF6EE8F0), eyes = Color(0xFF04282D))
-private val CompanionLightPalette = LightPalette.copy(head = Color(0xFF0B6470), onHeadMuted = Color(0xFFCBF1F5), bubble = Color(0xFF8FF0F6), eyes = Color(0xFF04383F))
+/** LDS Companion, the companion app, has the light green bubble of its icon in the header. The gateway's is white. */
+private val CompanionDarkPalette = DarkPalette.copy(bubble = Color(0xFF5CE07A))
+private val CompanionLightPalette = LightPalette.copy(bubble = Color(0xFF5CE07A))
 
 /** Titles in the font of the website. Everything else is in the font of the phone. */
 @OptIn(ExperimentalTextApi::class)
