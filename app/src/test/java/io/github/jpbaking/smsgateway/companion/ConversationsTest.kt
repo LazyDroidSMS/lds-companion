@@ -4,8 +4,10 @@ import io.github.jpbaking.smsgateway.companion.api.Message
 import io.github.jpbaking.smsgateway.companion.api.Sim
 import io.github.jpbaking.smsgateway.companion.sync.Conversations
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationsTest {
@@ -47,7 +49,36 @@ class ConversationsTest {
     @Test
     fun `normalized form wins when the platform provides one`() {
         // A German number with a 9-digit national part: only the E.164 form lines up.
-        assertEquals(Conversations.key("+49301234567"), Conversations.key("0301234567", normalized = "+49301234567"))
+        assertEquals(
+            Conversations.key("+49301234567", normalized = "+49301234567"),
+            Conversations.key("0301234567", normalized = "+49301234567"),
+        )
+    }
+
+    @Test
+    fun `numbers of two countries with the same last 10 digits stay apart`() {
+        val philippines = Conversations.key("+639171234567", normalized = "+639171234567")
+        assertEquals("+639171234567", philippines)
+        assertEquals(philippines, Conversations.key("0917 123 4567", normalized = "+639171234567"))
+        assertEquals("+19171234567", Conversations.key("+1 917-123-4567", normalized = "+19171234567"))
+
+        val list = Conversations.group(
+            listOf(msg("a", "+639171234567", at = 1), msg("b", "+19171234567", at = 2)),
+        ) { Conversations.key(it, normalized = it) }
+        assertEquals(listOf("+19171234567", "+639171234567"), list.map { it.address })
+    }
+
+    @Test
+    fun `without a normalized form, the last 10 digits still count`() {
+        assertEquals("9171234567", Conversations.key("+639171234567", normalized = null))
+        assertEquals("9171234567", Conversations.key("09171234567", normalized = null))
+    }
+
+    @Test
+    fun `says if a conversation has more than one number`() {
+        assertFalse(Conversations.severalNumbers(emptyList()))
+        assertFalse(Conversations.severalNumbers(listOf(msg("a"), msg("b", incoming = false))))
+        assertTrue(Conversations.severalNumbers(listOf(msg("a", "+639171234567"), msg("b", "+19171234567"))))
     }
 
     @Test

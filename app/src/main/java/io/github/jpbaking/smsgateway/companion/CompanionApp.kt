@@ -56,6 +56,9 @@ class CompanionApp : Application(), BackupHost {
             appName = "LDS Companion",
         )
 
+        // However a phone or its admin key goes away, by hand or with a restored backup, the key doesn't stay in memory.
+        ProcessLifecycleOwner.get().lifecycleScope.launch { sessions.state.collect { remotes.retainOnly(it.managed) } }
+
         // The connections to the gateways live only while the app is on screen (no background service).
         // ProcessLifecycleOwner waits a moment before reporting "stopped", so rotating the screen
         // or switching between this app's screens doesn't drop the connection.

@@ -38,6 +38,9 @@ class Session(context: Context, phone: Phone) {
 class SessionList(val all: List<Session> = emptyList(), val inUse: Session? = null) {
     /** With only one phone, nobody has to be told which one it is. */
     val several: Boolean get() = all.size > 1
+
+    /** The ids of the phones that this app may manage. */
+    val managed: Set<String> get() = all.filter { it.phone.value.admin != null }.mapTo(HashSet()) { it.id }
 }
 
 /** Keeps a [Session] for each saved phone. Every change to the phones goes through here. */

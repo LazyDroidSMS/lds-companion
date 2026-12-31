@@ -7,9 +7,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
@@ -43,6 +46,7 @@ class GitHubReleaseClient(
     private val userAgent: String,
     private val apiBaseUrl: String = DEFAULT_API_BASE_URL,
     private val allowCleartext: Boolean = false,
+    private val maxApkBytes: Long = MAX_APK_BYTES,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -87,6 +91,7 @@ class GitHubReleaseClient(
         } ?: throw UpdateException(
             "Release ${dto.tagName} does not contain an APK starting with \"$apkAssetPrefix\".",
         )
+        requireSafeAssetName(apkAsset.name)
 
         val expectedSha256 = dto.assets
             .firstOrNull { it.name.equals(SHA256SUMS_NAME, ignoreCase = true) }
@@ -102,7 +107,7 @@ class GitHubReleaseClient(
             ReleaseInfo(
                 tagName = dto.tagName,
                 versionName = dto.tagName.trim().removePrefix("v").removePrefix("V"),
-                htmlUrl = dto.htmlUrl,
+                htmlUrl = dto.htmlUrl.takeIf(::isSafeReleaseUrl) ?: ApkInstaller.latestReleaseUrl(owner, repo),
                 notes = dto.body.orEmpty().trim(),
                 assetName = apkAsset.name,
                 assetUrl = apkAsset.downloadUrl,
@@ -114,7 +119,8 @@ class GitHubReleaseClient(
 
     /**
      * Downloads [url] to [destination], reporting progress via [onProgress], and verifies its
-     * SHA-256. Refuses to download without an [expectedSha256] to compare with. Returns true.
+     * SHA-256. Refuses to download without an [expectedSha256] to compare with, or more than
+     * [maxApkBytes]. Returns true.
      */
     suspend fun downloadApk(
         url: String,
@@ -137,6 +143,7 @@ class GitHubReleaseClient(
                 throw UpdateException("Download failed (HTTP $code).")
             }
             val headerLen = conn.contentLengthLong
+            if (headerLen > maxApkBytes) throw apkTooLarge()
             val totalBytes = if (headerLen > 0L) headerLen else fallbackTotalBytes
             val digest = MessageDigest.getInstance("SHA-256")
             var downloaded = 0L
@@ -148,6 +155,7 @@ class GitHubReleaseClient(
                         coroutineContext.ensureActive()
                         val read = input.read(buffer)
                         if (read < 0) break
+                        if (downloaded + read > maxApkBytes) throw apkTooLarge()
                         output.write(buffer, 0, read)
                         digest.update(buffer, 0, read)
                         downloaded += read
@@ -186,6 +194,9 @@ class GitHubReleaseClient(
         }
     }
 
+    private fun apkTooLarge() =
+        UpdateException("The APK is larger than ${maxApkBytes / BYTES_PER_MIB} MiB, which can't be right. Download refused.")
+
     private data class TextResponse(val code: Int, val body: String, val rateLimitRemaining: String?)
 
     private fun getText(url: String, githubApi: Boolean): TextResponse {
@@ -193,11 +204,23 @@ class GitHubReleaseClient(
         return try {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val body = stream?.use(::readCappedText).orEmpty()
             TextResponse(code, body, conn.getHeaderField("X-RateLimit-Remaining"))
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun readCappedText(input: InputStream): String {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (output.size() + read > MAX_TEXT_BYTES) throw UpdateException("GitHub's response is too large.")
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray().decodeToString()
     }
 
     private fun openFollowingRedirects(initialUrl: String, githubApi: Boolean): HttpURLConnection {
@@ -253,12 +276,46 @@ class GitHubReleaseClient(
     companion object {
         const val DEFAULT_API_BASE_URL = "https://api.github.com"
         const val SHA256SUMS_NAME = "SHA256SUMS.txt"
+        private const val BYTES_PER_MIB = 1024 * 1024
+        const val MAX_TEXT_BYTES = 1 * BYTES_PER_MIB
+        const val MAX_APK_BYTES = 100L * BYTES_PER_MIB
+        private const val RELEASE_URL_PREFIX = "https://github.com/"
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
         private const val MAX_REDIRECTS = 5
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
-        /** Parses `sha256sum` output lines (`<64-hex>  <filename>`) into a filename -> hex map. */
+        /** Whether [url] is a page on GitHub, and not a `javascript:`, `intent:` or `file:` link or another site. */
+        fun isSafeReleaseUrl(url: String): Boolean =
+            url.startsWith(RELEASE_URL_PREFIX) && runCatching { URI(url).host == "github.com" }.getOrDefault(false)
+
+        /** Whether [name] is a plain file name, which can't point outside the folder it is saved in. */
+        fun isSafeAssetName(name: String): Boolean =
+            name.isNotBlank() && ".." !in name && name.none { it == '/' || it == '\\' || it.isISOControl() }
+
+        /** Throws an [UpdateException] unless [isSafeAssetName]. */
+        internal fun requireSafeAssetName(name: String) {
+            if (!isSafeAssetName(name)) throw UpdateException("The release's APK has an unsafe file name.")
+        }
+
+        /** The SHA-256 of [file] in lowercase hex. */
+        fun sha256Of(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().toHex()
+        }
+
+        /**
+         * Parses `sha256sum` output lines (`<64-hex>  <filename>`) into a filename -> hex map.
+         * Throws an [UpdateException] when a file is listed twice, since either line could be the wrong one.
+         */
         fun parseSha256Sums(text: String): Map<String, String> = buildMap {
             for (rawLine in text.lineSequence()) {
                 val line = rawLine.trim()
@@ -268,7 +325,9 @@ class GitHubReleaseClient(
                 val hash = line.substring(0, sep)
                 if (!hash.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) continue
                 val name = line.substring(sep).trim().removePrefix("*").substringAfterLast('/')
-                if (name.isNotEmpty()) put(name, hash.lowercase())
+                if (name.isNotEmpty() && put(name, hash.lowercase()) != null) {
+                    throw UpdateException("Release checksums list duplicate entry for $name")
+                }
             }
         }
 

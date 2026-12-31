@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.jpbaking.smsgateway.companion.api.AdminClient
 import io.github.jpbaking.smsgateway.design.FittingText
 import io.github.jpbaking.smsgateway.design.NumberStyle
@@ -66,7 +67,8 @@ internal fun Dialogs(remote: Remote) {
         AlertDialog(
             // Only the button closes it, so that a stray tap doesn't lose it.
             onDismissRequest = {},
-            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            // Not in screenshots, nor in the overview of recent apps.
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn),
             title = { Text(once.title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

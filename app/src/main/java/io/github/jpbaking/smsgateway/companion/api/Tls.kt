@@ -40,12 +40,13 @@ object Tls {
     }
 
     fun apply(builder: OkHttpClient.Builder, pinnedSha256: String?): OkHttpClient.Builder {
-        if (pinnedSha256 == null) return builder
-        val trust = PinnedTrustManager(systemTrust, pinnedSha256)
+        // One that can't be a fingerprint matches no certificate. Then only what the system trusts is left.
+        val pin = pinnedSha256?.let(::normalizeFingerprint) ?: return builder
+        val trust = PinnedTrustManager(systemTrust, pin)
         val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), SecureRandom()) }
         val defaultVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
         val verifier = HostnameVerifier { host, session ->
-            leafMatches(session, pinnedSha256) || defaultVerifier.verify(host, session)
+            leafMatches(session, pin) || defaultVerifier.verify(host, session)
         }
         return builder.sslSocketFactory(context.socketFactory, trust).hostnameVerifier(verifier)
     }

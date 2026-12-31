@@ -6,8 +6,8 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
@@ -67,11 +67,12 @@ class GatewayClient(val config: GatewayConfig) {
             .build()
         val listener = object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {
-                trySend(StreamSignal.Open)
+                trySendBlocking(StreamSignal.Open)
             }
 
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                trySend(StreamSignal.Event(id, type, data))
+                // Waits while the buffer is full. A dropped event would be a text that never shows up, as later ones move the last id on.
+                trySendBlocking(StreamSignal.Event(id, type, data))
             }
 
             override fun onClosed(eventSource: EventSource) {
@@ -90,9 +91,12 @@ class GatewayClient(val config: GatewayConfig) {
         }
         val source = EventSources.createFactory(streamHttp).newEventSource(req, listener)
         awaitClose { source.cancel() }
-    }.buffer(Channel.UNLIMITED)
+    }.buffer(MAX_WAITING_EVENTS)
 
     companion object {
+        /** So many events can wait to be shown. Then the gateway has to wait. */
+        private const val MAX_WAITING_EVENTS = 256
+
         /**
          * The certificate at [baseUrl], if neither Android nor the user trusts it yet. Asked before anything else, and without the key.
          * [pinned] is the fingerprint that the user has trusted before.

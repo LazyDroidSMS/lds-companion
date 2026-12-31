@@ -144,6 +144,54 @@ class AdminClientTest {
     }
 
     @Test
+    fun `an ID never becomes another address`(): Unit = runBlocking {
+        // Would answer whatever is asked, so that only the client itself can refuse.
+        repeat(3) { answer(STATUS.replace("\"backup\"],", "\"backup\", \"delete-messages\"],")) }
+        for (id in listOf("../keys/k1", "..", ".", "", " ", "a/b", "a\\b", "..\\keys\\k1")) {
+            val calls = listOf<suspend () -> Unit>(
+                { client.deleteMessage(id) },
+                { client.switchKey(id, true) },
+                { client.setScopes(id, listOf("send")) },
+                { client.regenerateKey(id) },
+                { client.revokeKey(id) },
+                { client.switchWebhook(id, true) },
+                { client.deleteWebhook(id) },
+            )
+            for (call in calls) {
+                try {
+                    call()
+                    fail(id)
+                } catch (e: IOException) {
+                    assertEquals("The phone gave this an ID that can't be used.", e.message)
+                }
+            }
+        }
+        assertEquals(0, phone.requestCount)
+    }
+
+    @Test
+    fun `encodes what goes into an address`(): Unit = runBlocking {
+        phone.enqueue(MockResponse().setResponseCode(204))
+        client.revokeKey("k1?x=1#y%2F")
+        assertEquals("DELETE /api/v1/keys/k1%3Fx=1%23y%252F HTTP/1.1", phone.takeRequest().requestLine)
+
+        answer("{}", 400)
+        runCatching { client.statistics("day&x=1#y") }
+        assertEquals("GET /api/v1/stats?range=day%26x%3D1%23y HTTP/1.1", phone.takeRequest().requestLine)
+
+        answer("{}", 400)
+        runCatching { client.tunnelLog() }
+        assertEquals("GET /api/v1/tunnel/log HTTP/1.1", phone.takeRequest().requestLine)
+    }
+
+    @Test
+    fun `keeps the path of an address`(): Unit = runBlocking {
+        answer(STATUS)
+        AdminClient(GatewayConfig(phone.url("/phones/a").toString(), "sga-key")).status()
+        assertEquals("GET /phones/a/api/v1/status HTTP/1.1", phone.takeRequest().requestLine)
+    }
+
+    @Test
     fun `helps to find the address`(): Unit = runBlocking {
         for (wrong in listOf(MockResponse().setResponseCode(404).setBody("Not here"), MockResponse().setBody("<html>Hello</html>"), MockResponse().setBody("{}"))) {
             phone.enqueue(wrong)

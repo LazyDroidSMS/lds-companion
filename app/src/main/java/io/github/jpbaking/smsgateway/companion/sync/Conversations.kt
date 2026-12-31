@@ -19,19 +19,23 @@ object Conversations {
      * "09171234567" and "0917 123 4567" land in one conversation, like in a normal SMS app.
      *
      * [normalized] is the number in E.164 form when the platform could work it out (it knows the
-     * country), or null. Numbers compare on their last 10 digits; shorter ones (short codes)
-     * compare whole. Alphanumeric sender ids ("GCASH") compare case-insensitively.
+     * country), or null. In that form, numbers compare whole, so that "+19171234567" stays apart from
+     * "+639171234567". Others compare on their last 10 digits; shorter ones (short codes) compare
+     * whole. Alphanumeric sender ids ("GCASH") compare case-insensitively.
      */
     fun key(address: String, normalized: String? = null): String {
-        val source = normalized ?: address
         if (address.any { it.isLetter() }) return address.trim().lowercase()
-        val digits = source.filter { it.isDigit() }
+        if (normalized != null && normalized.startsWith("+")) return "+" + normalized.filter { it.isDigit() }
+        val digits = address.filter { it.isDigit() }
         return when {
             digits.isEmpty() -> address.trim()
             digits.length > 10 -> digits.takeLast(10)
             else -> digits
         }
     }
+
+    /** Whether [messages] have their number in more than one form. Then it takes a look to know where a reply goes. */
+    fun severalNumbers(messages: List<Message>): Boolean = messages.distinctBy { it.phoneNumber }.size > 1
 
     /** Groups messages into conversations, the most recently active first. */
     fun group(messages: Collection<Message>, keyOf: (String) -> String): List<Conversation> =

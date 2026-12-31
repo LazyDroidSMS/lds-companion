@@ -3,16 +3,28 @@ package io.github.jpbaking.smsgateway.companion
 import io.github.jpbaking.smsgateway.companion.api.ApiException
 import io.github.jpbaking.smsgateway.companion.api.GatewayClient
 import io.github.jpbaking.smsgateway.companion.api.GatewayConfig
+import io.github.jpbaking.smsgateway.companion.api.MAX_BODY_BYTES
+import io.github.jpbaking.smsgateway.companion.api.MAX_ERROR_BYTES
 import io.github.jpbaking.smsgateway.companion.api.SendRequest
 import io.github.jpbaking.smsgateway.companion.api.Sim
 import io.github.jpbaking.smsgateway.companion.api.StreamSignal
+import io.github.jpbaking.smsgateway.companion.api.readUpTo
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -205,5 +217,83 @@ class GatewayClientTest {
         repeat(5) { delay(100) }
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 900)
         assertEquals(emptyList<Sim>(), answer.await())
+    }
+
+    @Test
+    fun `reads an answer up to the limit and not a byte more`() {
+        assertEquals("12345678", readUpTo("12345678".toResponseBody(), 8))
+        assertTooLarge { readUpTo("123456789".toResponseBody(), 8) }
+    }
+
+    @Test
+    fun `an answer without an end is given up at the limit`() {
+        var read = 0L
+        val endless = object : Source {
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                sink.write(ByteArray(byteCount.toInt()))
+                read += byteCount
+                return byteCount
+            }
+
+            override fun timeout() = Timeout.NONE
+            override fun close() = Unit
+        }
+        assertTooLarge { readUpTo(endless.buffer().asResponseBody(), MAX_ERROR_BYTES) }
+        assertTrue("Read $read bytes", read <= MAX_ERROR_BYTES + 8192)
+    }
+
+    @Test
+    fun `an answer that is too large is an error, with and without a length`(): Unit = runBlocking {
+        val large = "[" + " ".repeat(MAX_BODY_BYTES.toInt()) + "]"
+        gateway.enqueue(MockResponse().setBody(large))
+        gateway.enqueue(MockResponse().setChunkedBody(large, 65_536))
+        gateway.start()
+        val client = GatewayClient(GatewayConfig(baseUrl(), "k"))
+        repeat(2) { assertTooLarge { client.sims() } }
+    }
+
+    @Test
+    fun `only the start of a long error page is read, and it still counts`(): Unit = runBlocking {
+        val long = "x".repeat(4 * MAX_ERROR_BYTES.toInt())
+        gateway.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"$long"}"""))
+        gateway.enqueue(MockResponse().setResponseCode(403).setBody(long))
+        gateway.start()
+        val client = GatewayClient(GatewayConfig(baseUrl(), "k"))
+        try {
+            client.sims()
+            fail("Expected an error")
+        } catch (e: ApiException) {
+            assertEquals("The gateway answered 500", e.message)
+        }
+        try {
+            client.sims()
+            fail("Expected an error")
+        } catch (e: ApiException) {
+            assertTrue(e.accessRefused)
+        }
+    }
+
+    @Test
+    fun `a burst of events that is longer than the buffer arrives whole and in order`(): Unit = runBlocking {
+        val count = 2_000
+        gateway.enqueue(
+            MockResponse().setHeader("Content-Type", "text/event-stream").setBody((1..count).joinToString("") { "id: $it\ndata: $it\n\n" }),
+        )
+        gateway.start()
+        val signals = GatewayClient(GatewayConfig(baseUrl(), "k")).events(null)
+            // Like the first load of the messages, which the events have to wait for.
+            .onEach { if (it == StreamSignal.Open) delay(500) }
+            .toList()
+        assertEquals((1..count).map { "$it" }, signals.filterIsInstance<StreamSignal.Event>().map { it.id })
+    }
+
+    private inline fun assertTooLarge(read: () -> Unit) {
+        try {
+            read()
+        } catch (e: IOException) {
+            assertEquals("Response from gateway is too large", e.message)
+            return
+        }
+        fail("Expected it to be too large")
     }
 }

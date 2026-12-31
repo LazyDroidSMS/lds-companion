@@ -46,7 +46,13 @@ internal enum class Need { SETTINGS, KEYS, WEBHOOKS, STATISTICS }
 
 /** The admin side of a phone, as the screens see it: what it said last, and the way to change something on it. */
 @Stable
-internal class Remote(private val session: Session, val login: GatewayConfig, private val scope: CoroutineScope) {
+internal class Remote(
+    private val session: Session,
+    val login: GatewayConfig,
+    private val scope: CoroutineScope,
+    /** Milliseconds that only ever go up. */
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+) {
     private val client = AdminClient(login)
     val name: String get() = session.phone.value.title
 
@@ -89,14 +95,29 @@ internal class Remote(private val session: Session, val login: GatewayConfig, pr
 
     private var needs: Set<Need> = emptySet()
     private var range = Range.WEEK
-    private var answeredAt = SystemClock.elapsedRealtime()
+    private var answeredAt = clock()
     private var changes = 0
+
+    /** This app no longer has the login. */
+    private var evicted = false
+
+    /** Stops asking the phone, and forgets what was shown or typed here. There may be secrets among it. */
+    fun evict() {
+        evicted = true
+        wipe()
+    }
+
+    private fun wipe() {
+        once = null
+        form = null
+        question = null
+    }
 
     /** Asks the phone again and again for the status and what a page [needs]. */
     suspend fun follow(needs: Set<Need>, range: Range) {
         this.needs = needs
         this.range = range
-        while (true) {
+        while (!evicted) {
             look()
             delay(if (problem == null && status?.moving == true) MOVING_MS else REFRESH_MS)
         }
@@ -121,11 +142,11 @@ internal class Remote(private val session: Session, val login: GatewayConfig, pr
                 webhooks?.let { this@Remote.webhooks = it.await() }
                 statistics?.let { this@Remote.statistics = it.await() }
                 problem = null
-                answeredAt = SystemClock.elapsedRealtime()
+                answeredAt = clock()
             }
         } catch (e: IOException) {
             problem = reason(e)
-            age = SystemClock.elapsedRealtime() - answeredAt
+            age = clock() - answeredAt
         }
     }
 
@@ -138,7 +159,8 @@ internal class Remote(private val session: Session, val login: GatewayConfig, pr
                 val result = client.what()
                 changes++
                 done(result)
-                look()
+                // It was already on its way. What the phone says to it is for nobody anymore.
+                if (evicted) wipe() else look()
             } catch (e: IOException) {
                 changes++
                 refusal = reason(e)
@@ -196,11 +218,19 @@ internal fun ago(millis: Long, after: String): String {
 }
 
 /** Keeps one [Remote] for each phone, so that turning the screen doesn't lose what the phone only says once. */
-internal class Remotes(private val scope: CoroutineScope) {
+internal class Remotes(private val scope: CoroutineScope, private val clock: () -> Long = SystemClock::elapsedRealtime) {
     private val all = HashMap<String, Remote>()
 
     fun of(session: Session, login: GatewayConfig): Remote =
-        all[session.id]?.takeIf { it.login == login } ?: Remote(session, login, scope).also { all[session.id] = it }
+        all[session.id]?.takeIf { it.login == login } ?: Remote(session, login, scope, clock).also { all.put(session.id, it)?.evict() }
+
+    /** Forgets the login of this phone, and everything that came with it. */
+    fun evict(phoneId: String) {
+        all.remove(phoneId)?.evict()
+    }
+
+    /** Forgets all phones but these. */
+    fun retainOnly(activeIds: Set<String>) = (all.keys - activeIds).forEach(::evict)
 }
 
 /** Keeps [remote] up to date while the app is on the screen. */
