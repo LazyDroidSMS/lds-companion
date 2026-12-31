@@ -88,6 +88,7 @@ fun ThreadScreen(app: CompanionApp, session: Session, several: Boolean, key: Str
     }
     // Reply to the number as the newest message has it; for a new conversation, as entered.
     val replyTo = messages.firstOrNull()?.phoneNumber ?: address
+    val severalNumbers = remember(messages) { Conversations.severalNumbers(messages) }
     LaunchedEffect(replyTo, generation) { app.contacts.resolve(listOf(replyTo)) }
     val contact = known[replyTo]
     // Only with an admin key can the app delete texts.
@@ -164,6 +165,8 @@ fun ThreadScreen(app: CompanionApp, session: Session, several: Boolean, key: Str
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             LinkNotice(state, openGateway)
+            // Exactly as it's sent. Written nicely, two numbers could look the same.
+            if (severalNumbers) Notice("The texts here have different numbers, or one written in different ways. Replies go to $replyTo.", Symbol.WARNING)
             LazyColumn(
                 state = listState,
                 reverseLayout = true,

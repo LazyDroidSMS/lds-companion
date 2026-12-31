@@ -20,6 +20,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.jpbaking.smsgateway.backup.BackupHost
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -61,29 +62,33 @@ class UpdateCheckWorker(
 
         val release = when (latest) {
             LatestReleaseResult.NoPublishedRelease -> {
-                prefs.savePendingUpdate(null)
+                ApkInstaller.cacheMutex.withLock { prefs.savePendingUpdate(null) }
                 return Result.success()
             }
             is LatestReleaseResult.Found -> latest.release
         }
 
         if (!SemVer.isNewer(release.versionName, currentVersion)) {
-            prefs.savePendingUpdate(null)
-            ApkInstaller.clearCache(applicationContext)
+            ApkInstaller.cacheMutex.withLock {
+                prefs.savePendingUpdate(null)
+                ApkInstaller.clearCache(applicationContext)
+            }
             return Result.success()
         }
 
         val isMajor = SemVer.isMajorUpgrade(release.versionName, currentVersion)
         if (isMajor) {
             // Major upgrades always require manual user trigger; never auto-download.
-            prefs.savePendingUpdate(
-                PendingUpdate(
-                    release = release,
-                    isMajorUpgrade = true,
-                    downloadedFilePath = null,
-                    verifiedSha256 = false,
-                ),
-            )
+            ApkInstaller.cacheMutex.withLock {
+                prefs.savePendingUpdate(
+                    PendingUpdate(
+                        release = release,
+                        isMajorUpgrade = true,
+                        downloadedFilePath = null,
+                        verifiedSha256 = false,
+                    ),
+                )
+            }
             postNotification(
                 appName = appName,
                 title = "$appName ${release.tagName} available (major upgrade)",
@@ -94,18 +99,13 @@ class UpdateCheckWorker(
         }
 
         // Non-major upgrade: auto-download & verify if not already downloaded.
-        val existing = prefs.loadPendingUpdate()
-        val existingFile = existing?.downloadedFilePath?.let(::File)
-        val apkFile = if (existing != null &&
-            existing.release.tagName == release.tagName &&
-            existingFile != null &&
-            existingFile.isFile
-        ) {
-            existingFile
-        } else {
-            try {
+        val existing: PendingUpdate?
+        val apkFile: File
+        ApkInstaller.cacheMutex.withLock {
+            existing = prefs.loadPendingUpdate()
+            apkFile = ApkInstaller.reusableApk(existing, release) ?: try {
                 ApkInstaller.clearCache(applicationContext)
-                val dest = File(ApkInstaller.updatesDir(applicationContext), release.assetName)
+                val dest = ApkInstaller.downloadTarget(applicationContext, release.assetName)
                 val verified = client.downloadApk(
                     url = release.assetUrl,
                     destination = dest,
@@ -162,6 +162,7 @@ class UpdateCheckWorker(
             val committed = ApkInstaller.commitInstallSession(
                 context = applicationContext,
                 apkFile = apkFile,
+                expectedSha256 = release.expectedSha256,
                 requireUserAction = false,
                 interactive = false,
                 appName = appName,

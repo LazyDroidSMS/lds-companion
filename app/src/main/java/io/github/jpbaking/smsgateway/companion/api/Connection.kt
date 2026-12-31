@@ -12,10 +12,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 
 // What the gateway's two APIs have in common: how to reach them, and what can go wrong on the way.
 
@@ -56,8 +59,14 @@ internal class Connection(private val config: GatewayConfig) {
         config.pinnedSha256,
     ).build()
 
-    fun request(path: String): Request.Builder = Request.Builder()
-        .url(config.baseUrl + path)
+    /** The address of something in the API. Every part of [path] stays one part, whatever is in it. */
+    fun url(vararg path: String): HttpUrl.Builder =
+        config.baseUrl.toHttpUrl().newBuilder().addPathSegment("api").addPathSegment("v1").apply { path.forEach(::addPathSegment) }
+
+    fun request(path: String): Request.Builder = request((config.baseUrl + path).toHttpUrl())
+
+    fun request(url: HttpUrl): Request.Builder = Request.Builder()
+        .url(url)
         .header("Accept", "application/json")
         .apply {
             val id = config.accessClientId?.trim()?.takeIf { it.isNotEmpty() }
@@ -72,15 +81,28 @@ internal class Connection(private val config: GatewayConfig) {
     suspend fun call(req: Request): String = withContext(Dispatchers.IO) {
         http.newCall(req).await().use {
             if (!it.isSuccessful) throw errorFor(it)
-            it.body?.string().orEmpty()
+            readUpTo(it.body, MAX_BODY_BYTES)
         }
     }
 }
 
 internal val JSON_BODY = "application/json; charset=utf-8".toMediaType()
 
+/** Far more than a full page of messages. Without a limit, whatever answers at the address could use up the memory of this phone. */
+internal const val MAX_BODY_BYTES = 16L * 1024 * 1024
+
+/** An error only has a sentence to say. */
+internal const val MAX_ERROR_BYTES = 64L * 1024
+
+/** All of [body], unless it's longer than [max] bytes. No more than that is ever kept. */
+internal fun readUpTo(body: ResponseBody, max: Long): String {
+    if (body.contentLength() > max || body.source().request(max + 1)) throw IOException("Response from gateway is too large")
+    return body.string()
+}
+
 internal fun errorFor(response: Response): ApiException {
-    val text = runCatching { response.body?.string() }.getOrNull().orEmpty()
+    // Only the start of a longer one: the status still counts, and so does what kind of page it is.
+    val text = runCatching { response.peekBody(MAX_ERROR_BYTES).string() }.getOrNull().orEmpty()
     val message = runCatching { apiJson.decodeFromString(ErrorBody.serializer(), text).error }.getOrNull()
     if (message == null && isAccessRefusal(response, text)) {
         return ApiException(

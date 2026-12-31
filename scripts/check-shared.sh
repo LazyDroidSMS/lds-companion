@@ -5,6 +5,14 @@ set -eu
 cd "$(dirname "$0")/.."
 here=$PWD
 commit=$(cat shared-commit.txt)
+# Anything else, such as a branch name or an option, would make git fetch something other than one fixed commit.
+case "$commit" in
+  *[!0123456789abcdef]*) valid= ;;
+  *) valid=yes ;;
+esac
+if [ -z "$valid" ] || [ "${#commit}" -ne 40 ]; then
+  echo "::error::shared-commit.txt must contain a 40-character hex commit SHA."; exit 1
+fi
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
 git init -q "$home"

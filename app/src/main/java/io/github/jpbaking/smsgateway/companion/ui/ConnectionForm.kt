@@ -109,9 +109,9 @@ internal fun ConnectionForm(
 ) {
     var url by rememberSaveable { mutableStateOf(start?.baseUrl.orEmpty()) }
     var pin by rememberSaveable { mutableStateOf(start?.pinnedSha256.orEmpty()) }
-    var key by rememberSecret(kind, start?.apiKey)
+    var key by rememberSecret(start?.apiKey)
     var accessClientId by rememberSaveable { mutableStateOf(start?.accessClientId.orEmpty()) }
-    var accessClientSecret by rememberSecret(kind, start?.accessClientSecret)
+    var accessClientSecret by rememberSecret(start?.accessClientSecret)
 
     var accessExpanded by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -199,7 +199,7 @@ internal fun ConnectionForm(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
-        if (GatewayUrl.normalize(url)?.let(GatewayUrl::isUnencrypted) == true) Wrong(kind.unencrypted)
+        unencryptedWarning(kind, url, accessClientId, accessClientSecret)?.let { Wrong(it) }
         SecretField(key, { key = it }, kind.key, kind.keyDetail)
         more()
     }
@@ -273,13 +273,19 @@ internal fun ConnectionForm(
     }
 }
 
+/** What to say about an address without encryption, or null if there is nothing to say. */
+internal fun unencryptedWarning(kind: ConnectionKind, url: String, accessClientId: String, accessClientSecret: String): String? {
+    if (GatewayUrl.normalize(url)?.let(GatewayUrl::isUnencrypted) != true) return null
+    if (accessClientId.isBlank() && accessClientSecret.isBlank()) return kind.unencrypted
+    return kind.unencrypted + " The Cloudflare Access client ID and secret cross the network unencrypted too."
+}
+
 /** Only what can go into the header of a request. Everything else can't be part of a key anyway, and comes from copying. */
 internal fun sendable(secret: String): String = secret.filter { it in '!'..'~' }
 
-/** What opens a whole gateway stays out of what Android keeps for an app in the background. So it has to be typed again after that. */
+/** A secret stays out of what Android keeps for an app in the background. So it has to be typed again after that. */
 @Composable
-private fun rememberSecret(kind: ConnectionKind, start: String?) =
-    if (kind == ConnectionKind.MANAGE) remember { mutableStateOf(start.orEmpty()) } else rememberSaveable { mutableStateOf(start.orEmpty()) }
+private fun rememberSecret(start: String?) = remember { mutableStateOf(start.orEmpty()) }
 
 /** A field for something that others shouldn't see over somebody's shoulder. */
 @Composable

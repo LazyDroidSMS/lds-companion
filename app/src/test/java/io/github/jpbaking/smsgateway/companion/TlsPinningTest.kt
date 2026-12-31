@@ -38,6 +38,21 @@ class TlsPinningTest {
     }
 
     @Test
+    fun `accepts a pin in lowercase and without colons`() {
+        val cert = selfSigned("gateway.example")
+        serve(cert)
+
+        assertAccepted(pin = Tls.fingerprint(cert.certificate).replace(":", "").lowercase())
+    }
+
+    @Test
+    fun `refuses a self-signed certificate when the pin can't be a fingerprint`() {
+        serve(selfSigned(HOST))
+
+        assertRefused(pin = "AB:CD")
+    }
+
+    @Test
     fun `accepts the pinned certificate when the host name is not in it`() {
         val cert = selfSigned("gateway.example")
         serve(cert)

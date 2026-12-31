@@ -256,6 +256,7 @@ internal fun BackupScreen(app: CompanionApp, back: () -> Unit) {
             append("App version: ${m.appVersion}\n")
             if (m.summary.isNotBlank()) append("Contents: ${m.summary}\n")
             append("\nThis will REPLACE all phones in this app, their API keys, and the conversation read states.")
+            append("\n\nIt brings back the API keys and Cloudflare Access secrets from the backup. If the file was in a shared or cloud-synced folder, replace them with new ones afterwards.")
         }
         AlertDialog(
             onDismissRequest = { pendingRestore = null },

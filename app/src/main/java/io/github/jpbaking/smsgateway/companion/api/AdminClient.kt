@@ -5,6 +5,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import okhttp3.HttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Talks to the admin port of a gateway (see the gateway's docs/admin-api.md). Fails with an [IOException] whose message is for people. */
@@ -15,36 +16,37 @@ class AdminClient(val config: GatewayConfig) {
     suspend fun settings(): AdminSettings = get("settings")
     suspend fun keys(): List<ApiKey> = get("keys")
     suspend fun webhooks(): List<Webhook> = get("webhooks")
-    suspend fun statistics(range: String): Statistics = get("stats?range=$range")
-    suspend fun tunnelLog(): List<String> = get<TunnelLog>("tunnel/log").lines
+    suspend fun statistics(range: String): Statistics = read(connection.call(request(connection.url("stats").addQueryParameter("range", range).build()).build()))
+    suspend fun tunnelLog(): List<String> = get<TunnelLog>("tunnel", "log").lines
 
-    suspend fun start(): AdminStatus = read(send("POST", "start"))
-    suspend fun stop(): AdminStatus = read(send("POST", "stop"))
-    suspend fun backUp(): AdminStatus = read(send("POST", "backup"))
-    suspend fun checkForUpdate(): AdminStatus = read(send("POST", "update/check"))
-    suspend fun installUpdate(): AdminStatus = read(send("POST", "update/install"))
+    suspend fun start(): AdminStatus = read(send("POST", url("start")))
+    suspend fun stop(): AdminStatus = read(send("POST", url("stop")))
+    suspend fun backUp(): AdminStatus = read(send("POST", url("backup")))
+    suspend fun checkForUpdate(): AdminStatus = read(send("POST", url("update", "check")))
+    suspend fun installUpdate(): AdminStatus = read(send("POST", url("update", "install")))
 
     /** Only what is in [changes], by the names of [AdminSettings] and `tunnelToken`. */
-    suspend fun change(vararg changes: Pair<String, Any>): AdminSettings = read(send("PATCH", "settings", fields(*changes)))
+    suspend fun change(vararg changes: Pair<String, Any>): AdminSettings = read(send("PATCH", url("settings"), fields(*changes)))
 
-    suspend fun createKey(name: String, scopes: List<String>): ApiKey = read(send("POST", "keys", apiJson.encodeToString(NewApiKey(name, scopes))))
-    suspend fun switchKey(id: String, on: Boolean): ApiKey = read(send("PATCH", "keys/$id", fields("enabled" to on)))
-    suspend fun setScopes(id: String, scopes: List<String>): ApiKey = read(send("PATCH", "keys/$id", """{"scopes":${apiJson.encodeToString(scopes)}}"""))
-    suspend fun regenerateKey(id: String): ApiKey = read(send("POST", "keys/$id/regenerate"))
-    suspend fun revokeKey(id: String) { send("DELETE", "keys/$id") }
+    suspend fun createKey(name: String, scopes: List<String>): ApiKey = read(send("POST", url("keys"), apiJson.encodeToString(NewApiKey(name, scopes))))
+    suspend fun switchKey(id: String, on: Boolean): ApiKey = read(send("PATCH", url("keys", safeId(id)), fields("enabled" to on)))
+    suspend fun setScopes(id: String, scopes: List<String>): ApiKey = read(send("PATCH", url("keys", safeId(id)), """{"scopes":${apiJson.encodeToString(scopes)}}"""))
+    suspend fun regenerateKey(id: String): ApiKey = read(send("POST", url("keys", safeId(id), "regenerate")))
+    suspend fun revokeKey(id: String) { send("DELETE", url("keys", safeId(id))) }
 
-    suspend fun addWebhook(webhook: NewWebhook): Webhook = read(send("POST", "webhooks", apiJson.encodeToString(webhook)))
-    suspend fun switchWebhook(id: String, on: Boolean): Webhook = read(send("PATCH", "webhooks/$id", fields("enabled" to on)))
-    suspend fun deleteWebhook(id: String) { send("DELETE", "webhooks/$id") }
+    suspend fun addWebhook(webhook: NewWebhook): Webhook = read(send("POST", url("webhooks"), apiJson.encodeToString(webhook)))
+    suspend fun switchWebhook(id: String, on: Boolean): Webhook = read(send("PATCH", url("webhooks", safeId(id)), fields("enabled" to on)))
+    suspend fun deleteWebhook(id: String) { send("DELETE", url("webhooks", safeId(id))) }
 
     /** Asks what the phone can do first, because an older version would only say that there is no such address. */
     suspend fun deleteMessage(id: String) {
+        val message = url("messages", safeId(id))
         val status = status()
         if (DELETE_MESSAGES !in status.features) {
             throw ApiException(404, "Deleting texts from here needs LazyDroidSMS 1.7.0 or newer on the phone. It has ${status.version}.")
         }
         try {
-            send("DELETE", "messages/$id")
+            send("DELETE", message)
         } catch (e: ApiException) {
             // Somebody else was faster.
             if (e.code != 404) throw e
@@ -63,12 +65,20 @@ class AdminClient(val config: GatewayConfig) {
         }
     }
 
-    private fun request(path: String) = connection.request("/api/v1/$path").header("Authorization", "Bearer ${config.apiKey}")
+    private fun url(vararg path: String): HttpUrl = connection.url(*path).build()
 
-    private suspend inline fun <reified T> get(path: String): T = read(connection.call(request(path).build()))
+    /** IDs come from the phone. One that reads like a path must not turn a request into another one. "." would simply vanish from the address. */
+    private fun safeId(id: String): String {
+        if (id.isBlank() || id == "." || ".." in id || '/' in id || '\\' in id) throw IOException("The phone gave this an ID that can't be used.")
+        return id
+    }
 
-    private suspend fun send(method: String, path: String, body: String = ""): String =
-        connection.call(request(path).method(method, body.toRequestBody(JSON_BODY)).build())
+    private fun request(url: HttpUrl) = connection.request(url).header("Authorization", "Bearer ${config.apiKey}")
+
+    private suspend inline fun <reified T> get(vararg path: String): T = read(connection.call(request(url(*path)).build()))
+
+    private suspend fun send(method: String, url: HttpUrl, body: String = ""): String =
+        connection.call(request(url).method(method, body.toRequestBody(JSON_BODY)).build())
 
     /** Anything else than LazyDroidSMS may answer there, for example with a web page. */
     private inline fun <reified T> read(text: String): T = try {

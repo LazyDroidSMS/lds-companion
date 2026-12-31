@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 sealed interface UpdateState {
@@ -85,8 +86,10 @@ class AppUpdater(
                         }
                     }
                     InstallOutcome.Succeeded -> {
-                        prefs.savePendingUpdate(null)
-                        ApkInstaller.clearCache(appContext)
+                        ApkInstaller.cacheMutex.withLock {
+                            prefs.savePendingUpdate(null)
+                            ApkInstaller.clearCache(appContext)
+                        }
                         if (ready != null) {
                             _state.value = UpdateState.UpToDate(currentVersion, ready.release.tagName)
                         }
@@ -102,31 +105,48 @@ class AppUpdater(
         }
     }
 
-    /** Reloads any pending update written by [UpdateCheckWorker] in the background. */
+    /**
+     * Reloads any pending update written by [UpdateCheckWorker] in the background. The state follows
+     * a moment later, because a downloaded APK is checked again first.
+     */
     fun refreshFromDisk() {
         _config.value = prefs.loadConfig()
-        if (_state.value is UpdateState.Checking ||
-            _state.value is UpdateState.Downloading ||
-            _state.value is UpdateState.BackingUpBeforeInstall ||
-            _state.value is UpdateState.Installing
+        val before = _state.value
+        if (before is UpdateState.Checking ||
+            before is UpdateState.Downloading ||
+            before is UpdateState.BackingUpBeforeInstall ||
+            before is UpdateState.Installing
         ) return
 
-        val pending = prefs.loadPendingUpdate() ?: return
-        if (!SemVer.isNewer(pending.release.versionName, currentVersion)) {
+        scope.launch {
+            ApkInstaller.cacheMutex.withLock {
+                val restored = restorePendingUpdate(before) ?: return@withLock
+                // Whatever has started in the meantime knows better.
+                _state.compareAndSet(before, restored)
+            }
+        }
+    }
+
+    /** The state that the saved update stands for, or null to stay as it is. Needs the cache lock. */
+    private suspend fun restorePendingUpdate(before: UpdateState): UpdateState? {
+        val pending = prefs.loadPendingUpdate() ?: return null
+        val release = pending.release
+        if (!SemVer.isNewer(release.versionName, currentVersion)) {
             prefs.savePendingUpdate(null)
             ApkInstaller.clearCache(appContext)
-            if (_state.value is UpdateState.UpdateAvailable || _state.value is UpdateState.ReadyToInstall) {
-                _state.value = UpdateState.Idle
-            }
-            return
+            return UpdateState.Idle.takeIf { before is UpdateState.UpdateAvailable || before is UpdateState.ReadyToInstall }
         }
 
-        val apkFile = pending.downloadedFilePath?.let(::File)?.takeIf { it.isFile }
-        val isMajor = SemVer.isMajorUpgrade(pending.release.versionName, currentVersion)
-        _state.value = if (apkFile != null && !isMajor) {
-            UpdateState.ReadyToInstall(pending.release, apkFile, pending.verifiedSha256, isMajorUpgrade = false)
+        val isMajor = SemVer.isMajorUpgrade(release.versionName, currentVersion)
+        val apkFile = ApkInstaller.reusableApk(pending, release)
+        if (apkFile == null && pending.downloadedFilePath != null) {
+            ApkInstaller.clearCache(appContext)
+            prefs.savePendingUpdate(pending.copy(downloadedFilePath = null, verifiedSha256 = false))
+        }
+        return if (apkFile != null && !isMajor) {
+            UpdateState.ReadyToInstall(release, apkFile, verifiedSha256 = true, isMajorUpgrade = false)
         } else {
-            UpdateState.UpdateAvailable(pending.release, currentVersion, isMajorUpgrade = isMajor)
+            UpdateState.UpdateAvailable(release, currentVersion, isMajorUpgrade = isMajor)
         }
     }
 
@@ -161,41 +181,40 @@ class AppUpdater(
                 prefs.setLastCheckedAtMs(System.currentTimeMillis())
                 _config.value = prefs.loadConfig()
 
-                when (result) {
-                    LatestReleaseResult.NoPublishedRelease -> {
-                        prefs.savePendingUpdate(null)
-                        _state.value = UpdateState.NoPublishedRelease
-                    }
-                    is LatestReleaseResult.Found -> {
-                        val release = result.release
-                        if (!SemVer.isNewer(release.versionName, currentVersion)) {
+                ApkInstaller.cacheMutex.withLock {
+                    when (result) {
+                        LatestReleaseResult.NoPublishedRelease -> {
                             prefs.savePendingUpdate(null)
-                            ApkInstaller.clearCache(appContext)
-                            _state.value = UpdateState.UpToDate(currentVersion, release.tagName)
-                            return@launch
+                            _state.value = UpdateState.NoPublishedRelease
                         }
+                        is LatestReleaseResult.Found -> {
+                            val release = result.release
+                            if (!SemVer.isNewer(release.versionName, currentVersion)) {
+                                prefs.savePendingUpdate(null)
+                                ApkInstaller.clearCache(appContext)
+                                _state.value = UpdateState.UpToDate(currentVersion, release.tagName)
+                                return@launch
+                            }
 
-                        val isMajor = SemVer.isMajorUpgrade(release.versionName, currentVersion)
-                        val existing = prefs.loadPendingUpdate()
-                        val existingFile = existing?.downloadedFilePath?.let(::File)?.takeIf { it.isFile }
-                        if (existing != null &&
-                            existing.release.tagName == release.tagName &&
-                            existingFile != null
-                        ) {
-                            _state.value = UpdateState.ReadyToInstall(
-                                release = release,
-                                apkFile = existingFile,
-                                verifiedSha256 = existing.verifiedSha256,
-                                isMajorUpgrade = isMajor,
-                            )
-                        } else {
-                            prefs.savePendingUpdate(
-                                PendingUpdate(
+                            val isMajor = SemVer.isMajorUpgrade(release.versionName, currentVersion)
+                            val existingFile = ApkInstaller.reusableApk(prefs.loadPendingUpdate(), release)
+                            if (existingFile != null) {
+                                _state.value = UpdateState.ReadyToInstall(
                                     release = release,
+                                    apkFile = existingFile,
+                                    verifiedSha256 = true,
                                     isMajorUpgrade = isMajor,
-                                ),
-                            )
-                            _state.value = UpdateState.UpdateAvailable(release, currentVersion, isMajor)
+                                )
+                            } else {
+                                ApkInstaller.clearCache(appContext)
+                                prefs.savePendingUpdate(
+                                    PendingUpdate(
+                                        release = release,
+                                        isMajorUpgrade = isMajor,
+                                    ),
+                                )
+                                _state.value = UpdateState.UpdateAvailable(release, currentVersion, isMajor)
+                            }
                         }
                     }
                 }
@@ -216,37 +235,39 @@ class AppUpdater(
             // A cancelled download may still be deleting its files, which have the same names.
             previous?.cancelAndJoin()
             try {
-                ApkInstaller.clearCache(appContext)
-                val dest = File(ApkInstaller.updatesDir(appContext), release.assetName)
-                var lastReportMs = 0L
-                val verified = client.downloadApk(
-                    url = release.assetUrl,
-                    destination = dest,
-                    expectedSha256 = release.expectedSha256,
-                    fallbackTotalBytes = release.assetSizeBytes,
-                ) { downloaded, total ->
-                    val now = System.currentTimeMillis()
-                    if (now - lastReportMs >= 100L || (total > 0L && downloaded >= total)) {
-                        lastReportMs = now
-                        // Progress can still come in after a cancel, which must keep its state.
-                        _state.update {
-                            if (it is UpdateState.Downloading) {
-                                UpdateState.Downloading(release, downloaded, total, isMajor)
-                            } else {
-                                it
+                ApkInstaller.cacheMutex.withLock {
+                    val dest = ApkInstaller.downloadTarget(appContext, release.assetName)
+                    ApkInstaller.clearCache(appContext)
+                    var lastReportMs = 0L
+                    val verified = client.downloadApk(
+                        url = release.assetUrl,
+                        destination = dest,
+                        expectedSha256 = release.expectedSha256,
+                        fallbackTotalBytes = release.assetSizeBytes,
+                    ) { downloaded, total ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastReportMs >= 100L || (total > 0L && downloaded >= total)) {
+                            lastReportMs = now
+                            // Progress can still come in after a cancel, which must keep its state.
+                            _state.update {
+                                if (it is UpdateState.Downloading) {
+                                    UpdateState.Downloading(release, downloaded, total, isMajor)
+                                } else {
+                                    it
+                                }
                             }
                         }
                     }
+                    prefs.savePendingUpdate(
+                        PendingUpdate(
+                            release = release,
+                            isMajorUpgrade = isMajor,
+                            downloadedFilePath = dest.absolutePath,
+                            verifiedSha256 = verified,
+                        ),
+                    )
+                    _state.value = UpdateState.ReadyToInstall(release, dest, verified, isMajor)
                 }
-                prefs.savePendingUpdate(
-                    PendingUpdate(
-                        release = release,
-                        isMajorUpgrade = isMajor,
-                        downloadedFilePath = dest.absolutePath,
-                        verifiedSha256 = verified,
-                    ),
-                )
-                _state.value = UpdateState.ReadyToInstall(release, dest, verified, isMajor)
             } catch (e: CancellationException) {
                 throw e // cancelDownload() has already updated the state.
             } catch (e: Exception) {
@@ -266,7 +287,8 @@ class AppUpdater(
     }
 
     fun openReleasePage(context: Context, release: ReleaseInfo? = null): Boolean {
-        val url = release?.htmlUrl?.takeIf { it.isNotBlank() } ?: ApkInstaller.latestReleaseUrl(owner, repo)
+        val url = release?.htmlUrl?.takeIf(GitHubReleaseClient::isSafeReleaseUrl)
+            ?: ApkInstaller.latestReleaseUrl(owner, repo)
         return ApkInstaller.openReleasePage(context, url)
     }
 
@@ -274,8 +296,8 @@ class AppUpdater(
      * Starts an in-app [PackageInstaller] session if install permission is granted.
      *
      * On Android 12+ when updating the same package, this installs unattended without a user tap
-     * (and triggers `MY_PACKAGE_REPLACED` on the new version). On Android 9–11 or side-by-side
-     * debug builds, [InstallStatusReceiver] opens the system confirmation prompt.
+     * (and triggers `MY_PACKAGE_REPLACED` on the new version). On Android 9–11,
+     * [InstallStatusReceiver] opens the system confirmation prompt.
      *
      * If install permission is not granted, returns [InstallLaunchResult.NeedsPermission] so the
      * caller can default to [openReleasePage].
@@ -310,6 +332,7 @@ class AppUpdater(
             val result = ApkInstaller.commitInstallSession(
                 context = context,
                 apkFile = ready.apkFile,
+                expectedSha256 = ready.release.expectedSha256,
                 requireUserAction = false,
                 interactive = true,
                 appName = appName,
