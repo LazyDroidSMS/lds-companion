@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -23,10 +24,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jpbaking.smsgateway.companion.CompanionApp
 import io.github.jpbaking.smsgateway.companion.api.ApiKey
+import io.github.jpbaking.smsgateway.companion.api.SendLimits
 import io.github.jpbaking.smsgateway.companion.sync.Session
 import io.github.jpbaking.smsgateway.design.Header
 import io.github.jpbaking.smsgateway.design.HeaderSymbol
@@ -78,6 +81,22 @@ private class KeyForm : Form {
     var scopes by mutableStateOf(listOf(SEND, "read"))
 }
 
+/** An empty field is no limit. The gateway checks what was typed. */
+private class LimitsForm(val key: ApiKey) : Form {
+    var countries by mutableStateOf(key.countries.orEmpty().joinToString())
+    var parts by mutableStateOf(shown(key.maxParts))
+    var perMinute by mutableStateOf(shown(key.ratePerMinute))
+    var perDay by mutableStateOf(shown(key.ratePerDay))
+
+    fun limits() = SendLimits(countriesOf(countries), parts.toIntOrNull() ?: 0, perMinute.toIntOrNull() ?: 0, perDay.toIntOrNull() ?: 0)
+
+    private fun shown(limit: Int) = if (limit == 0) "" else limit.toString()
+}
+
+/** What somebody typed, such as "ph, US". Null for nothing, which is every country. */
+internal fun countriesOf(text: String): List<String>? =
+    text.uppercase().split(',', ';', ' ').filter(String::isNotEmpty).distinct().ifEmpty { null }
+
 @Composable
 internal fun KeysCard(remote: Remote, keys: List<ApiKey>, session: Session, open: (String) -> Unit) = Section("API keys", Symbol.KEY) {
     val phone by session.phone.collectAsStateWithLifecycle()
@@ -123,6 +142,7 @@ private fun CreateKeyDialog(remote: Remote, form: KeyForm) {
                         Muted(scope.detail)
                     }
                 }
+                if (remote.status?.limitsKeys == true && SEND in scopes) Muted("It gets sending limits, which you can change afterwards.")
             }
         },
         confirmButton = {
@@ -133,6 +153,49 @@ private fun CreateKeyDialog(remote: Remote, form: KeyForm) {
                     remote.once = Once("Key for \"${made.name}\"", COPY_NOW, made.key.orEmpty())
                 }
             }) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
+}
+
+private fun limitText(limit: Int) = if (limit == 0) "No limit" else "Up to $limit"
+
+@Composable
+private fun LimitRow(label: String, value: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun LimitsDialog(remote: Remote, form: LimitsForm) {
+    val close = { remote.form = null }
+
+    @Composable
+    fun number(label: String, value: String, onChange: (String) -> Unit) = OutlinedTextField(
+        value, { onChange(it.filter(Char::isDigit).take(6)) }, label = { Text(label) }, placeholder = { Text("No limit") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+    )
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Sending limits") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted("Leave a field empty for no limit.")
+                OutlinedTextField(
+                    form.countries, { form.countries = it }, label = { Text("Countries, e.g. PH, US") }, placeholder = { Text("All") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                number("SMS for one text", form.parts) { form.parts = it }
+                number("Texts a minute", form.perMinute) { form.perMinute = it }
+                number("Texts in 24 hours", form.perDay) { form.perDay = it }
+                Muted("A text of up to 160 characters is one SMS. With emoji or other special characters, it's 70.")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !remote.busy, onClick = {
+                val limits = form.limits()
+                remote.change({ setLimits(form.key.id, limits) }) { close() }
+            }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
     )
@@ -199,6 +262,16 @@ internal fun KeyScreen(app: CompanionApp, session: Session, remote: Remote, id: 
                     enabled = next.isNotEmpty() && allowed(key.scopes, scope.wire),
                 )
             }
+        }
+
+        if (remote.status?.limitsKeys == true && SEND in key.scopes) Section("Sending limits", Symbol.SEND) {
+            Muted("If somebody else gets hold of the key, they can't run up a big bill.")
+            LimitRow("Countries", key.countries?.joinToString() ?: "All")
+            LimitRow("SMS for one text", limitText(key.maxParts))
+            LimitRow("Texts a minute", limitText(key.ratePerMinute))
+            LimitRow("Texts in 24 hours", limitText(key.ratePerDay))
+            TextButton(enabled = !remote.busy, onClick = { remote.form = LimitsForm(key) }) { Text("Change limits") }
+            (remote.form as? LimitsForm)?.takeIf { it.key.id == key.id }?.let { LimitsDialog(remote, it) }
         }
 
         Panel {

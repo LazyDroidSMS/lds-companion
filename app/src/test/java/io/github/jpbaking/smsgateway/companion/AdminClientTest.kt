@@ -4,6 +4,7 @@ import io.github.jpbaking.smsgateway.companion.api.AdminClient
 import io.github.jpbaking.smsgateway.companion.api.ApiException
 import io.github.jpbaking.smsgateway.companion.api.GatewayConfig
 import io.github.jpbaking.smsgateway.companion.api.NewWebhook
+import io.github.jpbaking.smsgateway.companion.api.SendLimits
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -71,6 +72,21 @@ class AdminClientTest {
         val request = phone.takeRequest()
         assertEquals("PATCH /api/v1/settings HTTP/1.1", request.requestLine)
         assertEquals("""{"retentionDays":14,"startOnBoot":true,"tunnelHostname":"sms.example.com"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `changes sending limits, and says so if there are none`(): Unit = runBlocking {
+        val key = """{"id":"1","name":"a","prefix":"sgw_1234","scopes":["send"],"enabled":true,"createdAt":1"""
+        answer("""$key,"countries":["PH"],"maxParts":6,"ratePerMinute":10,"ratePerDay":200}""")
+        val changed = client.setLimits("1", SendLimits(listOf("PH"), 6, 10, 200))
+        assertEquals(listOf("PH") to 200, changed.countries to changed.ratePerDay)
+        assertEquals("""{"countries":["PH"],"maxParts":6,"ratePerMinute":10,"ratePerDay":200}""", phone.takeRequest().body.readUtf8())
+
+        // An older gateway doesn't send them.
+        answer("$key}")
+        val free = client.setLimits("1", SendLimits(null, 0, 0, 0))
+        assertEquals(null to 0, free.countries to free.maxParts)
+        assertEquals("""{"countries":null,"maxParts":0,"ratePerMinute":0,"ratePerDay":0}""", phone.takeRequest().body.readUtf8())
     }
 
     @Test

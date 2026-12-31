@@ -31,6 +31,7 @@ class AdminClient(val config: GatewayConfig) {
     suspend fun createKey(name: String, scopes: List<String>): ApiKey = read(send("POST", url("keys"), apiJson.encodeToString(NewApiKey(name, scopes))))
     suspend fun switchKey(id: String, on: Boolean): ApiKey = read(send("PATCH", url("keys", safeId(id)), fields("enabled" to on)))
     suspend fun setScopes(id: String, scopes: List<String>): ApiKey = read(send("PATCH", url("keys", safeId(id)), """{"scopes":${apiJson.encodeToString(scopes)}}"""))
+    suspend fun setLimits(id: String, limits: SendLimits): ApiKey = read(send("PATCH", url("keys", safeId(id)), body(limits)))
     suspend fun regenerateKey(id: String): ApiKey = read(send("POST", url("keys", safeId(id), "regenerate")))
     suspend fun revokeKey(id: String) { send("DELETE", url("keys", safeId(id))) }
 
@@ -100,6 +101,10 @@ class AdminClient(val config: GatewayConfig) {
             )
         },
     )
+
+    /** Written out, because [apiJson] leaves out what is null. Here, no countries means all of them, and has to be said. */
+    private fun body(limits: SendLimits) = """{"countries":${limits.countries?.let { apiJson.encodeToString(it) }},""" +
+        """"maxParts":${limits.maxParts},"ratePerMinute":${limits.ratePerMinute},"ratePerDay":${limits.ratePerDay}}"""
 
     private companion object {
         const val DELETE_MESSAGES = "delete-messages"

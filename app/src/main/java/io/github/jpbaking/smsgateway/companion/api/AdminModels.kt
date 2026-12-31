@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 data class AdminStatus(
     val time: Long,
     val version: String,
-    /** What this version can do, see [AdminClient.deleteMessage] and [knowsRoutes]. */
+    /** What this version can do, see [AdminClient.deleteMessage], [knowsRoutes] and [limitsKeys]. */
     val features: List<String> = emptyList(),
     val connection: AdminConnection = AdminConnection(),
     val server: ServerStatus,
@@ -29,6 +29,9 @@ data class AdminStatus(
 
     /** Since LazyDroidSMS 1.8.0, the phone finds its hostnames itself, and always lets Tailscale in. Before, there were settings for that. */
     val knowsRoutes: Boolean get() = "tunnel-routes" in features
+
+    /** Before that, an API key could send as much as it liked. */
+    val limitsKeys: Boolean get() = "send-limits" in features
 
     /** Something goes on there that is over soon. */
     val moving: Boolean get() = update.activity != "idle" || backup.running || tunnel.state == "connecting"
@@ -165,11 +168,19 @@ data class ApiKey(
     val needsReview: Boolean = false,
     val createdAt: Long,
     val lastUsedAt: Long? = null,
+    /** Two letters each, or null for every country. For the next three, 0 is no limit. Only since [AdminStatus.limitsKeys]. */
+    val countries: List<String>? = null,
+    val maxParts: Int = 0,
+    val ratePerMinute: Int = 0,
+    val ratePerDay: Int = 0,
     /** The key itself. Only in the answer that makes it. */
     val key: String? = null,
 ) {
     override fun toString() = "ApiKey($name)"
 }
+
+/** How much a key may send, as in [ApiKey]. */
+data class SendLimits(val countries: List<String>?, val maxParts: Int, val ratePerMinute: Int, val ratePerDay: Int)
 
 @Serializable
 data class NewApiKey(val name: String, val scopes: List<String>)
