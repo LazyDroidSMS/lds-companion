@@ -48,7 +48,8 @@ stay: with another application ID, Android would see another app, and nobody cou
 
 ## Releases (maintainers)
 
-Push a version tag. The release workflow builds a signed APK, checks which key signed it, and publishes it with its checksum.
+Push a version tag. The release workflow builds a signed APK, checks which key signed it, and publishes it with its checksum
+and a proof of where it was built. To check that: `gh attestation verify lds-companion-*.apk -R LazyDroidSMS/lds-companion`.
 The versions are apart from those of LazyDroidSMS.
 
 | Tag | Published as |
