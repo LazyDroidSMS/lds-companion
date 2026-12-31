@@ -49,6 +49,11 @@ object BackupArchive {
     const val DATA_ENTRY = "data.json"
     const val MIME_ZIP = "application/zip"
 
+    // A backup file can come from anywhere, and a small zip can unpack to gigabytes.
+    internal const val MAX_ENTRIES = 16
+    internal const val MAX_MANIFEST_BYTES = 64 * 1024
+    internal const val MAX_DATA_BYTES = 64 * 1024 * 1024
+
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
@@ -75,13 +80,23 @@ object BackupArchive {
         var dataRaw: String? = null
 
         ZipInputStream(input).use { zip ->
+            var entries = 0
             var entry = zip.nextEntry
             while (entry != null) {
-                if (!entry.isDirectory) {
-                    when (entry.name) {
-                        MANIFEST_ENTRY -> manifestRaw = zip.readBytes().toString(Charsets.UTF_8)
-                        DATA_ENTRY -> dataRaw = zip.readBytes().toString(Charsets.UTF_8)
+                if (++entries > MAX_ENTRIES) {
+                    throw BackupException("Not a valid backup file (more than $MAX_ENTRIES entries).")
+                }
+                when (val name = entry.name) {
+                    MANIFEST_ENTRY -> {
+                        if (manifestRaw != null) throw duplicate(name)
+                        manifestRaw = readEntryBytes(zip, name, MAX_MANIFEST_BYTES).toString(Charsets.UTF_8)
                     }
+                    DATA_ENTRY -> {
+                        if (dataRaw != null) throw duplicate(name)
+                        dataRaw = readEntryBytes(zip, name, MAX_DATA_BYTES).toString(Charsets.UTF_8)
+                    }
+                    // Skipping an entry unpacks it too, so it gets a limit as well.
+                    else -> copyEntry(zip, name, MAX_DATA_BYTES, output = null)
                 }
                 zip.closeEntry()
                 entry = zip.nextEntry
@@ -108,6 +123,10 @@ object BackupArchive {
             throw BackupException("This backup belongs to $foundLabel and cannot be restored into this app.")
         }
 
+        if (manifest.formatVersion <= 0) {
+            throw BackupException("Not a valid backup file (format version ${manifest.formatVersion}).")
+        }
+
         if (manifest.formatVersion > BackupManifest.CURRENT_FORMAT_VERSION) {
             throw BackupException(
                 "Backup format v${manifest.formatVersion} is newer than this app supports " +
@@ -115,7 +134,31 @@ object BackupArchive {
             )
         }
 
+        if (manifest.encrypted) {
+            throw BackupException("Encrypted backups are not supported by this version.")
+        }
+
         return ParsedBackupArchive(manifest = manifest, dataJson = dataText)
+    }
+
+    private fun duplicate(name: String) = BackupException("Not a valid backup file (more than one $name).")
+
+    private fun readEntryBytes(zip: ZipInputStream, name: String, maxBytes: Int): ByteArray =
+        ByteArrayOutputStream().also { copyEntry(zip, name, maxBytes, it) }.toByteArray()
+
+    /** Unpacks the current entry into [output], or nowhere if null. Counts the bytes itself, as the size in the zip can be wrong. */
+    private fun copyEntry(zip: ZipInputStream, name: String, maxBytes: Int, output: OutputStream?) {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0
+        while (true) {
+            val read = zip.read(buffer)
+            if (read < 0) return
+            total += read
+            if (total > maxBytes) {
+                throw BackupException("Not a valid backup file ($name is larger than ${maxBytes / 1024} KiB).")
+            }
+            output?.write(buffer, 0, read)
+        }
     }
 
     fun readZipBytes(bytes: ByteArray, expectedAppTag: String): ParsedBackupArchive =

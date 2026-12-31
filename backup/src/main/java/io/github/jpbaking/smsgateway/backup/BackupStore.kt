@@ -10,6 +10,7 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Storage Access Framework (SAF) operations for reading, writing, and pruning backup `.zip` files
@@ -68,7 +69,7 @@ object BackupStore {
             ?.takeIf { it.exists() && it.isDirectory && it.canWrite() }
             ?: throw BackupException("Backup folder is no longer accessible. Select a backup folder again.")
 
-        val stamp = SimpleDateFormat(FILENAME_DATE_PATTERN, Locale.US).format(Date(manifest.createdAtMs))
+        val stamp = fileStamp(manifest.createdAtMs)
         val safeReason = manifest.reason.lowercase(Locale.US).replace(Regex("[^a-z0-9_-]"), "")
             .ifBlank { "manual" }
         val fileName = "$filePrefix-$stamp-$safeReason.zip"
@@ -121,6 +122,12 @@ object BackupStore {
             }
         }
     }
+
+    /** In UTC, so that a clock change or a trip abroad can't put the names, and so the pruning, out of order. */
+    internal fun fileStamp(createdAtMs: Long): String =
+        SimpleDateFormat(FILENAME_DATE_PATTERN, Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+            .format(Date(createdAtMs))
 
     internal fun isManagedBackupFile(name: String?, filePrefix: String): Boolean =
         name != null && name.startsWith("$filePrefix-") && name.endsWith(".zip", ignoreCase = true)

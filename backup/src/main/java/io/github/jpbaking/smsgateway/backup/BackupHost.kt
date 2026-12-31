@@ -189,7 +189,8 @@ class BackupManager(
     companion object {
         const val UNENCRYPTED_WARNING =
             "Backups are saved as unencrypted .zip files. Anyone with access to the backup folder " +
-                "can read your saved messages, settings, and API keys / secrets."
+                "can read your saved messages, settings, and API keys / secrets. A cloud-synced folder " +
+                "(such as Google Drive, Dropbox, or OneDrive) also puts a copy in that cloud account."
     }
 }
 
