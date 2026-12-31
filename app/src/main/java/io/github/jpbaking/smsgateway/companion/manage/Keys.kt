@@ -185,10 +185,10 @@ private fun LimitsDialog(remote: Remote, form: LimitsForm) {
                     form.countries, { form.countries = it }, label = { Text("Countries, e.g. PH, US") }, placeholder = { Text("All") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                number("SMS for one text", form.parts) { form.parts = it }
+                number("SMS parts per text", form.parts) { form.parts = it }
                 number("Texts a minute", form.perMinute) { form.perMinute = it }
                 number("Texts in 24 hours", form.perDay) { form.perDay = it }
-                Muted("A text of up to 160 characters is one SMS. With emoji or other special characters, it's 70.")
+                Muted("A long text is sent in parts, and carriers charge for each. A part has up to 160 characters, or 70 with emoji or other special characters.")
             }
         },
         confirmButton = {
@@ -267,7 +267,7 @@ internal fun KeyScreen(app: CompanionApp, session: Session, remote: Remote, id: 
         if (remote.status?.limitsKeys == true && SEND in key.scopes) Section("Sending limits", Symbol.SEND) {
             Muted("If somebody else gets hold of the key, they can't run up a big bill.")
             LimitRow("Countries", key.countries?.joinToString() ?: "All")
-            LimitRow("SMS for one text", limitText(key.maxParts))
+            LimitRow("SMS parts per text", limitText(key.maxParts))
             LimitRow("Texts a minute", limitText(key.ratePerMinute))
             LimitRow("Texts in 24 hours", limitText(key.ratePerDay))
             TextButton(enabled = !remote.busy, onClick = { remote.form = LimitsForm(key) }) { Text("Change limits") }
